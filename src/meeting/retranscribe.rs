@@ -219,21 +219,11 @@ pub fn has_previous(directory: &Path) -> bool {
 /// `language` (a code from [`choices_for`]) or dictation's own.
 /// Returns once it is under way; [`progress`] follows it.
 pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
-    if !available() {
+    if !(available() || (crate::app_settings::meetings_enabled() && crate::labs::remote_meetings()))
+    {
         return Err(Refusal::Off);
     }
     let (_, mut selection) = crate::app_settings::transcription_selection();
-    if let Some(language) = &language {
-        if !choices_for(selection.model).is_some_and(|choices| choices.contains(&language.as_str()))
-        {
-            return Err(Refusal::Language);
-        }
-        selection.language.clone_from(language);
-    }
-    let model = crate::transcription::models::validate(&selection).map_err(|_| Refusal::Model)?;
-    if !crate::transcription::models::is_installed(&model, &selection.language) {
-        return Err(Refusal::Model);
-    }
     if super::recording() {
         return Err(Refusal::Recording);
     }
@@ -243,6 +233,31 @@ pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
         return Err(Refusal::Running);
     }
     let (held, manifest) = claim(&root, id, Claim::Run)?;
+    if manifest.remote_transcription {
+        if !crate::labs::remote_meetings() || manifest.status != MeetingStatus::Failed {
+            return Err(Refusal::Off);
+        }
+        if language.is_some() {
+            return Err(Refusal::Language);
+        }
+    } else {
+        if !available() {
+            return Err(Refusal::Off);
+        }
+        if let Some(language) = &language {
+            if !choices_for(selection.model)
+                .is_some_and(|choices| choices.contains(&language.as_str()))
+            {
+                return Err(Refusal::Language);
+            }
+            selection.language.clone_from(language);
+        }
+        let model =
+            crate::transcription::models::validate(&selection).map_err(|_| Refusal::Model)?;
+        if !crate::transcription::models::is_installed(&model, &selection.language) {
+            return Err(Refusal::Model);
+        }
+    }
     if manifest.audio_removed_at_ms.is_some() || !has_recorded_audio(&manifest) {
         return Err(Refusal::NoAudio);
     }
@@ -374,6 +389,15 @@ fn run(
     cancel: &AtomicBool,
 ) -> Result<MeetingManifest> {
     let manifest = read_manifest(directory)?;
+    if manifest.remote_transcription {
+        let entries = super::remote::transcribe(directory, &manifest, cancel)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(eyre!("cancelled"));
+        }
+        let mut manifest = read_manifest(directory)?;
+        recover(directory, &mut manifest, &entries)?;
+        return Ok(manifest);
+    }
     let fresh = super::transcript::transcribe_again(
         directory,
         &manifest,

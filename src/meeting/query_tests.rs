@@ -910,6 +910,7 @@ fn imported_meetings_render_speaker_consistently_across_export_query_chapters_an
         notes_export_path: None,
         notes_export_sha256: None,
         notes_export_removed: false,
+        remote_transcription: false,
         live_transcription_error: None,
         export_path: None,
         export_sha256: None,

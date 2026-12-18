@@ -73,6 +73,7 @@ pub mod query;
 pub mod radar;
 mod recording;
 mod recovery;
+mod remote;
 mod retention;
 pub mod retranscribe;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -249,6 +250,9 @@ pub struct MeetingManifest {
     pub duration_ms: Option<u64>,
     pub system: TrackManifest,
     pub microphone: TrackManifest,
+    /// Only recordings started with explicit remote transcription may leave this device.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remote_transcription: bool,
     /// Why the in-call transcript stopped, read from beside the manifest.
     #[serde(default)]
     pub live_transcription_error: Option<String>,
@@ -483,12 +487,15 @@ pub fn record(
         return Err(eyre!("Hex is quitting"));
     }
     let (_, transcription_selection) = crate::app_settings::transcription_selection();
-    let transcription_model = crate::transcription::models::validate(&transcription_selection)?;
-    if !crate::transcription::models::is_installed(
-        &transcription_model,
-        &transcription_selection.language,
-    ) {
-        return Err(eyre!("{} is not installed", transcription_model.name));
+    let remote = crate::labs::remote_meetings();
+    if !remote {
+        let transcription_model = crate::transcription::models::validate(&transcription_selection)?;
+        if !crate::transcription::models::is_installed(
+            &transcription_model,
+            &transcription_selection.language,
+        ) {
+            return Err(eyre!("{} is not installed", transcription_model.name));
+        }
     }
     os::ensure_system_audio()?;
     let created_at_ms = now_ms();
@@ -531,6 +538,7 @@ pub fn record(
             file: "microphone.wav".into(),
             ..TrackManifest::default()
         },
+        remote_transcription: remote,
         live_transcription_error: None,
         error: None,
         app: start.app,
@@ -570,12 +578,14 @@ pub fn record(
         // Labs › Speaker names: the in-call transcript's speaker table
         // arrives here each time it changes, for the manifest.
         let live_speakers = speakers::LiveTable::default();
-        let mut rolling = transcript::Rolling::start(
-            meeting_dir.clone(),
-            transcription_selection.clone(),
-            speakers::LiveNames::handing_to(live_speakers.clone()),
-        );
-        let rolling_feed = rolling.feed();
+        let mut rolling = (!remote).then(|| {
+            transcript::Rolling::start(
+                meeting_dir.clone(),
+                transcription_selection.clone(),
+                speakers::LiveNames::handing_to(live_speakers.clone()),
+            )
+        });
+        let rolling_feed = rolling.as_mut().and_then(transcript::Rolling::feed);
         let writer_dir = meeting_dir.clone();
         // When the first audio arrived on the capture clock, in microseconds:
         // where the transcript's lines, and the speaker reader, count from.
@@ -629,23 +639,27 @@ pub fn record(
         }
 
         let started = Instant::now();
-        speakers::kick_diarization_model_if_enabled();
+        if !remote {
+            speakers::kick_diarization_model_if_enabled();
+        }
         // Labs › Speaker names: reads who the call app shows speaking, for
         // as long as the recording runs.
         #[cfg(any(target_os = "macos", target_os = "windows"))]
-        let speaker_reader = speakers::SpeakerReader::start(
-            &meeting_dir,
-            start.application.as_deref(),
-            capture_clock,
-            first_audio,
-            rolling.floor_transitions(),
-        );
-        let titles = notes::ProvisionalTitles::start(manifest.id.clone());
-        let live_chapters = crate::app_settings::meeting_live_chapters()
+        let speaker_reader = rolling.as_ref().and_then(|rolling| {
+            speakers::SpeakerReader::start(
+                &meeting_dir,
+                start.application.as_deref(),
+                capture_clock,
+                first_audio,
+                rolling.floor_transitions(),
+            )
+        });
+        let titles = (!remote).then(|| notes::ProvisionalTitles::start(manifest.id.clone()));
+        let live_chapters = (!remote && crate::app_settings::meeting_live_chapters())
             .then(|| chapters::LiveChapters::start(manifest.id.clone()));
         println!("Recording '{}' (Ctrl-C to stop)", manifest.title);
         let take_updates = |manifest: &mut MeetingManifest| {
-            if let Some(title) = titles.take() {
+            if let Some(title) = titles.as_ref().and_then(|titles| titles.take()) {
                 record_provisional_title(&meeting_dir, manifest, title, updates.as_ref());
             }
             if let Some(chapters) = live_chapters.as_ref().and_then(|live| live.take()) {
@@ -687,15 +701,15 @@ pub fn record(
         if discard.is_some_and(|discard| discard.load(Ordering::Relaxed)) {
             // Discarded from its capsule: no final pass, and the caller moves
             // the folder to the Trash once this returns and frees its lock.
-            drop(rolling.finish());
+            drop(rolling.and_then(transcript::Rolling::finish));
             manifest.status = MeetingStatus::Interrupted;
             write_manifest(&meeting_dir, &manifest)?;
             tracing::info!(meeting = manifest.id, "meeting recording discarded");
             return Ok(manifest);
         }
-        if crate::desktop::process_exit::quitting() && has_recorded_audio(&manifest) {
+        if crate::desktop::process_exit::quitting() && has_recorded_audio(&manifest) && !remote {
             // Final transcription would outlast quitting's drain.
-            drop(rolling.finish());
+            drop(rolling.and_then(transcript::Rolling::finish));
             fs::write(meeting_dir.join(FINAL_PENDING_FILE), b"")?;
             manifest.status = MeetingStatus::Interrupted;
             write_manifest(&meeting_dir, &manifest)?;
@@ -720,10 +734,10 @@ pub fn record(
             &meeting_dir,
             &mut manifest,
             &transcription_selection,
-            Some(rolling),
+            rolling,
         ) {
             Ok(()) => manifest.status = MeetingStatus::Complete,
-            Err(error) if crate::desktop::process_exit::quitting() => {
+            Err(error) if !remote && crate::desktop::process_exit::quitting() => {
                 // Quitting cut the final pass short: like quitting while
                 // recording, the transcript finishes at the next launch.
                 keep_rename(&meeting_dir, &mut manifest);
@@ -929,6 +943,14 @@ fn transcribe(
     rolling: Option<transcript::Rolling>,
 ) -> Result<()> {
     let started = Instant::now();
+    if manifest.remote_transcription {
+        let entries = remote::transcribe(directory, manifest, &AtomicBool::new(false))?;
+        keep_rename(directory, manifest);
+        publish_transcript_files(directory, manifest, &entries)?;
+        export_final_markdown(manifest, &entries);
+        let _ = fs::remove_file(directory.join(FINAL_PENDING_FILE));
+        return Ok(());
+    }
     let (rolling, live_names) = rolling.and_then(transcript::Rolling::finish).unzip();
     let drained = Instant::now();
     let final_transcript = transcript::transcribe_timed(directory, manifest, selection, rolling)?;
@@ -1282,6 +1304,11 @@ pub fn transcribe_meeting(id: &str) -> Result<MeetingManifest> {
         return Err(eyre!("Stop the recording before transcribing it"));
     }
     let mut manifest = read_manifest(&directory)?;
+    if manifest.remote_transcription {
+        return Err(eyre!(
+            "Use Meetings > Transcribe again for remote recordings"
+        ));
+    }
     if manifest.audio_removed_at_ms.is_some() {
         return Err(eyre!("this meeting's audio was deleted"));
     }

@@ -1350,6 +1350,19 @@
     },
     {
       "added": "2026-12-18",
+      "group": "meetings",
+      "groupTitle": "Meetings",
+      "id": "remote-meetings",
+      "oses": [
+        "macos",
+        "windows",
+        "linux"
+      ],
+      "summary": "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription",
+      "title": "Remote meeting transcription"
+    },
+    {
+      "added": "2026-12-18",
       "group": "dictation",
       "groupTitle": "Dictation",
       "id": "local-ocr",

@@ -242,6 +242,7 @@ fn meeting_live_replay() {
             file: "microphone.wav".into(),
             ..TrackManifest::default()
         },
+        remote_transcription: false,
         live_transcription_error: None,
         error: None,
         app: None,

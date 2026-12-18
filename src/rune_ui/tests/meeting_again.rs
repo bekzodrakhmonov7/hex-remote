@@ -193,3 +193,33 @@ fn a_failed_meeting_with_its_audio_offers_transcribe_again_as_a_retry() {
             .any(|text| text.starts_with("Replaces the transcript"))
     );
 }
+
+#[test]
+fn remote_retry_uses_the_remote_lab_without_a_local_language_picker() {
+    let mut rt = window(false, None);
+    rt.state.settings.labs.remote_meetings = true;
+    let failed = rt
+        .state
+        .meetings
+        .meetings
+        .iter_mut()
+        .find(|m| m.id == "preview-failed")
+        .unwrap();
+    failed.has_saved_audio = true;
+    failed.remote_transcription = true;
+    rt.state.meetings.selected = Some("preview-failed".into());
+    rt.invalidate();
+    settle(&mut rt);
+    tap(&mut rt, "meeting-more");
+    let item = menu_item(&rt, "meeting-actions", "Transcribe again…");
+    tap(&mut rt, &item);
+    assert_eq!(
+        asked(&rt),
+        [PlatformRequest::Meeting(MeetingRequest::Retranscribe(
+            Request::Start {
+                id: "preview-failed".into(),
+                language: None,
+            }
+        ))]
+    );
+}

@@ -41,7 +41,15 @@ pub(super) fn menu_items(
     // A failed meeting's saved audio can run again too, as its retry; only
     // a finished one has a transcript to restore.
     let finished = meeting.status == Status::Complete;
-    if !offered(ui)
+    let remote = meeting.remote_transcription;
+    let enabled = if remote {
+        ui.platform.caps.meetings
+            && !finished
+            && crate::labs::Feature::RemoteMeetings.on(&ui.settings)
+    } else {
+        offered(ui)
+    };
+    if !enabled
         || !(finished || meeting.status == Status::Failed)
         || meeting.notes_running
         || running(meeting)
@@ -53,7 +61,11 @@ pub(super) fn menu_items(
         menu = menu.item(
             MenuItem::new(tr("Transcribe again…")).on_select(move |ui: &mut Ui| {
                 ui.open = None;
-                choose(ui, id.clone());
+                if remote {
+                    start(ui, id.clone(), None);
+                } else {
+                    choose(ui, id.clone());
+                }
             }),
         );
         *items += 1;
@@ -139,11 +151,15 @@ fn progress(p: Paint, meeting: &Meeting, done_ms: u64, total_ms: u64) -> El {
         .center_y()
         .child(Loader::new().build(p.k))
         .child(
-            text(tr_fill("Transcribing again… {}%", &percent.to_string()))
-                .key("again-progress")
-                .font(DESCRIPTION)
-                .color(p.faint())
-                .grow(1.0),
+            text(if meeting.remote_transcription {
+                tr("Transcribing…").to_owned()
+            } else {
+                tr_fill("Transcribing again… {}%", &percent.to_string())
+            })
+            .key("again-progress")
+            .font(DESCRIPTION)
+            .color(p.faint())
+            .grow(1.0),
         )
         .child(button(
             p,

@@ -255,6 +255,16 @@ pub(super) fn recover(id: &str) -> Result<Option<MeetingManifest>> {
     if !wants_recovery(&directory, &manifest) {
         return Ok(None);
     }
+    // Never replay an upload unattended or fall back to a local model after a crash.
+    if manifest.remote_transcription {
+        recover_timeline(&directory, &mut manifest)?;
+        manifest.status = MeetingStatus::Failed;
+        manifest.error =
+            Some("Remote transcription interrupted. Use Transcribe again to retry.".into());
+        write_manifest(&directory, &manifest)?;
+        let _ = fs::remove_file(directory.join(FINAL_PENDING_FILE));
+        return Ok(Some(manifest));
+    }
     let (_, selection) = crate::app_settings::transcription_selection();
     let model = crate::transcription::models::validate(&selection)?;
     if !crate::transcription::models::is_installed(&model, &selection.language) {
@@ -626,6 +636,7 @@ mod tests {
                 file: "microphone.wav".into(),
                 ..TrackManifest::default()
             },
+            remote_transcription: false,
             live_transcription_error: None,
             error: None,
             app: None,

@@ -405,6 +405,7 @@ pub struct LabsSettings {
     /// language, keeping the old transcript (every OS; Labs › Transcribe
     /// meetings again).
     pub meeting_retranscribe: bool,
+    pub remote_meetings: bool,
     /// Cluster remote speakers by voice in meeting transcripts and imported
     /// audio as Speaker 1, Speaker 2, and so on, using ephemeral in-RAM
     /// embeddings that never touch disk (every OS; Labs › Speaker diarization).
@@ -875,6 +876,7 @@ impl Default for LabsSettings {
             meeting_lifecycle_events: false,
             meeting_tags: false,
             meeting_retranscribe: false,
+            remote_meetings: false,
             speaker_diarization: false,
             meeting_audio_source: false,
             meeting_audio_source_choice: crate::meeting::audio_source::SourceChoice::All,

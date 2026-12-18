@@ -27,7 +27,8 @@ pub(super) fn discard_if_empty_in(
     manifest: &MeetingManifest,
     move_to_trash: impl FnMut(&Path) -> Result<()>,
 ) -> Result<bool> {
-    if manifest.status != MeetingStatus::Complete
+    if manifest.remote_transcription
+        || manifest.status != MeetingStatus::Complete
         || manifest.error.is_some()
         || !manifest.warnings.is_empty()
     {

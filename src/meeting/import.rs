@@ -109,6 +109,7 @@ pub(crate) fn import(source: &Path) -> Result<MeetingManifest> {
                 sample_rate: Some(SAMPLE_RATE),
                 ..TrackManifest::default()
             },
+            remote_transcription: false,
             live_transcription_error: None,
             error: None,
             app: None,
