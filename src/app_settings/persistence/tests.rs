@@ -1,7 +1,7 @@
 use super::*;
 use crate::app_settings::{
     HotkeyBinding, HotkeyKey, HotkeyModifiers, LabsSettings, MeetingRetention, MeetingSettings,
-    MeetingSummaries, RecordingAudioBehavior,
+    MeetingSummaries, RecordingAudioBehavior, TranscriptionMode,
 };
 use crate::dictation::vocabulary::VocabularyEntry;
 use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
@@ -1381,19 +1381,13 @@ fn a_file_without_a_transcription_mode_loads_as_local() {
     let file = SettingsFile::new(br#"{"sound_effects":false}"#);
     let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
     assert!(issue.is_none());
-    assert_eq!(
-        settings.transcription_mode,
-        crate::app_settings::TranscriptionMode::Local
-    );
+    assert_eq!(settings.transcription_mode, TranscriptionMode::Local);
     assert!(!settings.sound_effects);
     assert!(file.backups().is_empty());
 
     let remote = SettingsFile::new(br#"{"transcription_mode":"remote"}"#);
     let (settings, issue) = AppSettings::load_checked_from(&remote.path).unwrap();
     assert!(issue.is_none());
-    assert_eq!(
-        settings.transcription_mode,
-        crate::app_settings::TranscriptionMode::Remote
-    );
+    assert_eq!(settings.transcription_mode, TranscriptionMode::Remote);
     assert!(remote.backups().is_empty());
 }
