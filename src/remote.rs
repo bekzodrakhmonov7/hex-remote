@@ -7,12 +7,52 @@
 
 pub(crate) mod cli;
 mod client;
+#[cfg(test)]
+mod dictation_tests;
 mod pairing;
 mod protocol;
 mod serve;
 mod server_files;
 #[cfg(test)]
 mod tests;
+
+use color_eyre::eyre::{Result, eyre};
+
+use crate::app_settings::{RemoteServer, TranscriptionMode};
+use crate::transcription::engine::TranscriptionEngine;
+pub(crate) use client::Connection;
+
+/// The engine a listener transcribes on in Remote mode, whose every clip the
+/// paired Remote server (`server`) transcribes; `None` in Local mode, where
+/// the listener loads its own model. Every OS's dictation starts its engine
+/// through this, so no feature carries its own remote code.
+pub(crate) fn device_engine(
+    mode: TranscriptionMode,
+    server: Option<&RemoteServer>,
+) -> Option<Result<TranscriptionEngine>> {
+    (mode == TranscriptionMode::Remote)
+        .then(|| connection(server).and_then(TranscriptionEngine::start_remote))
+}
+
+/// The paired server and this device's key for it.
+fn connection(server: Option<&RemoteServer>) -> Result<Connection> {
+    let server = server
+        .cloned()
+        .ok_or_else(|| eyre!("No Remote server is paired. Pair one with `hex remote pair`."))?;
+    let credentials =
+        client::Credentials::load_for(&client::Credentials::default_path()?, &server.fingerprint)
+            .ok_or_else(|| {
+            eyre!(
+                "This device's key for “{}” is missing. Pair again with `hex remote pair`.",
+                server.name
+            )
+        })?;
+    Ok(Connection::new(
+        server,
+        credentials,
+        protocol::PROTOCOL_VERSION,
+    ))
+}
 
 /// This computer's name, for what a server or device calls itself.
 pub(crate) fn host_name() -> Option<String> {

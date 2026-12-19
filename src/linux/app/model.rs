@@ -46,6 +46,13 @@ impl LinuxDesktopHost {
         }
     }
 
+    /// Whether the listener has what it transcribes with: the selected
+    /// local model, or in Remote mode a paired server (no local model).
+    pub(super) fn listener_model_ready(&self) -> bool {
+        self.settings.transcribes_remotely()
+            || crate::desktop::onboarding::model_ready(&self.settings.transcription)
+    }
+
     /// Downloads (manual) or verifies (a switch, or Enable) and loads a model
     /// off the host thread. `automatic` is a keyboard switch, which a manual
     /// choice supersedes; a check is not automatic.

@@ -790,7 +790,7 @@ impl LinuxDesktopHost {
             self.status = status;
             return;
         }
-        if !crate::desktop::onboarding::model_ready(&self.settings.transcription) {
+        if !self.listener_model_ready() {
             if !self.check_selected_model() {
                 self.status = ListenerStatus::ModelRequired;
             }

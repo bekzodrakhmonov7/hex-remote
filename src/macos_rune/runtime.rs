@@ -587,7 +587,7 @@ impl Runtime {
             }
         }
         if self.recognition_start.is_some()
-            && crate::desktop::onboarding::launch_ready(&self.settings.transcription)
+            && crate::desktop::onboarding::launch_ready(&self.settings)
             && !self.settings.no_server_paired()
             && let Some(start) = self.recognition_start.take()
         {

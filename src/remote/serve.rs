@@ -19,7 +19,7 @@ use serde::Serialize;
 use super::pairing::{self, Code, Role, Secret};
 use super::protocol::{
     self, AUTHORIZATION_SCHEME, Health, PROTOCOL_HEADER, PairFinish, PairFinished, PairStart,
-    PairStarted, Refusal, hex, unhex,
+    PairStarted, Refusal, Transcript, hex, unhex,
 };
 use super::server_files::{Devices, Identity};
 use crate::transcription::engine::TranscriptionEngine;
@@ -36,6 +36,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// The longest a whole request may take to arrive, handshake included, so a
 /// client trickling bytes can't hold a connection slot.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(15);
+/// How long a Paired device's clip may take to arrive.
+const CLIP_DEADLINE: Duration = Duration::from_secs(120);
 const ACCEPT_POLL: Duration = Duration::from_millis(50);
 const MAX_DEVICE_NAME_CHARS: usize = 64;
 
@@ -69,6 +71,10 @@ struct State {
     devices: Mutex<Devices>,
     pairing: Mutex<Pairing>,
     engine: Arc<TranscriptionEngine>,
+    /// The Server-wide model the engine started with: a clip still asks for
+    /// it after a failed load leaves the engine holding none, so the engine
+    /// retries the load rather than the server refusing until a restart.
+    served: Option<crate::transcription::models::TranscriptionSelection>,
 }
 
 struct Pairing {
@@ -120,6 +126,7 @@ impl Server {
                 }),
                 sessions: Vec::new(),
             }),
+            served: engine.held_selection(),
             engine: engine.clone(),
         });
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -227,7 +234,7 @@ fn serve_connection(stream: TcpStream, state: &State) {
         return;
     };
     let mut tls = StreamOwned::new(connection, stream);
-    let response = match read_request(&mut tls, Instant::now() + REQUEST_DEADLINE) {
+    let response = match read_request(&mut tls, Instant::now(), |head| allowance(state, head)) {
         Ok(request) => route(state, &request),
         // The handshake failed (a device that pinned another certificate)
         // or the connection broke: nothing to answer.
@@ -260,8 +267,38 @@ enum ReadError {
     Invalid,
 }
 
-fn read_request(stream: &mut impl Read, deadline: Instant) -> Result<Request, ReadError> {
-    let mut read = |buffer: &mut [u8]| {
+/// How much body a request may carry, and by when it must have arrived.
+struct Allowance {
+    bytes: usize,
+    deadline: Duration,
+}
+
+/// A Paired device's clip may be large and slow to arrive; anything else,
+/// including every request without a device key, is small and quick, so a
+/// stranger can't make the server read a clip's worth.
+fn allowance(state: &State, head: &Request) -> Allowance {
+    if head.method == "POST" && head.path == protocol::TRANSCRIBE && authenticated(state, head) {
+        Allowance {
+            bytes: protocol::MAX_CLIP_BYTES,
+            deadline: CLIP_DEADLINE,
+        }
+    } else {
+        Allowance {
+            bytes: MAX_BODY_BYTES,
+            deadline: REQUEST_DEADLINE,
+        }
+    }
+}
+
+/// Reads one request begun at `started`: its head within
+/// [`REQUEST_DEADLINE`], then the body the head's [`Allowance`] permits.
+fn read_request(
+    stream: &mut impl Read,
+    started: Instant,
+    allowance: impl FnOnce(&Request) -> Allowance,
+) -> Result<Request, ReadError> {
+    let mut deadline = started + REQUEST_DEADLINE;
+    let mut read = |buffer: &mut [u8], deadline: Instant| {
         if Instant::now() >= deadline {
             return Err(ReadError::Io);
         }
@@ -279,7 +316,7 @@ fn read_request(stream: &mut impl Read, deadline: Instant) -> Result<Request, Re
         if raw.len() > MAX_HEADER_BYTES {
             return Err(ReadError::Invalid);
         }
-        let count = read(&mut buffer)?;
+        let count = read(&mut buffer, deadline)?;
         raw.extend_from_slice(&buffer[..count]);
     };
     let head = std::str::from_utf8(&raw[..end]).map_err(|_| ReadError::Invalid)?;
@@ -305,12 +342,15 @@ fn read_request(stream: &mut impl Read, deadline: Instant) -> Result<Request, Re
         Some(length) => length.parse::<usize>().map_err(|_| ReadError::Invalid)?,
         None => 0,
     };
-    if length > MAX_BODY_BYTES || request.body.len() > length {
+    let allowed = allowance(&request);
+    if length > allowed.bytes || request.body.len() > length {
         return Err(ReadError::Invalid);
     }
+    deadline = started + allowed.deadline;
+    request.body.reserve_exact(length - request.body.len());
     while request.body.len() < length {
         let wanted = (length - request.body.len()).min(buffer.len());
-        let count = read(&mut buffer[..wanted])?;
+        let count = read(&mut buffer[..wanted], deadline)?;
         request.body.extend_from_slice(&buffer[..count]);
     }
     Ok(request)
@@ -357,6 +397,8 @@ fn write_response(stream: &mut impl Write, reply: &Reply, protocol: u32) -> std:
         404 => "Not Found",
         410 => "Gone",
         426 => "Upgrade Required",
+        500 => "Internal Server Error",
+        503 => "Service Unavailable",
         _ => "Error",
     };
     write!(
@@ -403,7 +445,66 @@ fn route(state: &State, request: &Request) -> Reply {
                 .held_selection()
                 .map(|selection| selection.model.as_str().to_owned()),
         }),
+        ("POST", protocol::TRANSCRIBE) => transcribe(state, &request.body),
         _ => Reply::refuse(404, "not-found", "No such request."),
+    }
+}
+
+/// Transcribes one clip with the Server-wide model, in memory: the clip and
+/// its text live only as long as this request, and neither is logged.
+fn transcribe(state: &State, body: &[u8]) -> Reply {
+    let Some(clip) = protocol::decode_clip(body) else {
+        return Reply::refuse(400, "bad-request", "That isn't a 16-bit audio clip.");
+    };
+    let Some(selection) = state
+        .engine
+        .held_selection()
+        .or_else(|| state.served.clone())
+    else {
+        return Reply::refuse(
+            503,
+            "no-model",
+            "The Remote server has no speech model ready yet.",
+        );
+    };
+    let samples = clip.len();
+    let started = Instant::now();
+    let pending = state.engine.foreground(
+        clip,
+        Box::new(move |model, clip| {
+            // A clip never switches the Server-wide model.
+            let held = crate::transcription::engine::held(model, &selection)
+                .ok_or_else(|| "the server's speech model changed".to_string())?;
+            crate::transcription::engine::transcribe_clip(held, clip)
+                .map(crate::transcription::Heard::from)
+                .map_err(|error| format!("{error:#}"))
+        }),
+    );
+    let heard = match pending {
+        Ok(pending) => pending.wait(),
+        Err(error) => Err(format!("{error:#}")),
+    };
+    match heard {
+        Ok(heard) => {
+            tracing::info!(
+                audio_ms = samples / 16,
+                finish_ms = started.elapsed().as_millis() as u64,
+                "hex serve transcribed a clip"
+            );
+            Reply::json(&Transcript {
+                text: heard.text,
+                language: heard.language,
+                model: heard.model.map(|model| model.as_str().to_owned()),
+            })
+        }
+        Err(reason) => {
+            tracing::warn!(%reason, "hex serve couldn't transcribe a clip");
+            Reply::refuse(
+                500,
+                "transcription-failed",
+                &format!("The Remote server couldn't transcribe the clip: {reason}"),
+            )
+        }
     }
 }
 

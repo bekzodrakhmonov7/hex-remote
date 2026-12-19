@@ -18,6 +18,12 @@ pub(crate) const DEFAULT_PORT: u16 = 7323;
 pub(crate) const PAIR_START: &str = "/v1/pair/start";
 pub(crate) const PAIR_FINISH: &str = "/v1/pair/finish";
 pub(crate) const HEALTH: &str = "/v1/health";
+/// A whole dictation clip in, its text out. The body is the clip's 16 kHz
+/// mono samples as little-endian 16-bit PCM ([`encode_clip`]).
+pub(crate) const TRANSCRIBE: &str = "/v1/transcribe";
+/// The longest clip `hex serve` takes in one request.
+pub(crate) const MAX_CLIP_SECONDS: usize = 15 * 60;
+pub(crate) const MAX_CLIP_BYTES: usize = MAX_CLIP_SECONDS * 16_000 * 2;
 
 /// Which side of a connection runs the older protocol.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -109,6 +115,42 @@ pub(crate) struct Health {
     pub(crate) model: Option<String>,
 }
 
+/// What the server heard in a clip. The server keeps none of it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Transcript {
+    pub(crate) text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) language: Option<String>,
+    /// The Server-wide model that heard it, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
+}
+
+/// A clip as [`TRANSCRIBE`] carries it: 16-bit PCM, half the bytes of the
+/// engine's floats and the precision speech models read anyway.
+pub(crate) fn encode_clip(clip: &[f32]) -> Vec<u8> {
+    clip.iter()
+        .flat_map(|sample| ((sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16).to_le_bytes())
+        .collect()
+}
+
+/// The engine's samples back from [`encode_clip`]'s bytes; `None` for an odd
+/// byte count.
+pub(crate) fn decode_clip(bytes: &[u8]) -> Option<Vec<f32>> {
+    if !bytes.len().is_multiple_of(2) {
+        return None;
+    }
+    Some(
+        bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| f32::from(i16::from_le_bytes(*pair)) / f32::from(i16::MAX))
+            .collect(),
+    )
+}
+
 /// Every refusal's body.
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +196,20 @@ mod tests {
         assert_eq!(with_port("fd00::7"), "[fd00::7]:7323");
         assert_eq!(with_port("[fd00::7]:9000"), "[fd00::7]:9000");
         assert_eq!(with_port("[fd00::7]"), "[fd00::7]:7323");
+    }
+
+    #[test]
+    fn a_clip_survives_its_trip_as_pcm() {
+        let clip = [0.0, 0.5, -0.5, 1.0, -1.0, 2.0];
+        let back = decode_clip(&encode_clip(&clip)).unwrap();
+        assert_eq!(back.len(), clip.len());
+        for (sent, heard) in clip.iter().zip(&back) {
+            assert!(
+                (sent.clamp(-1.0, 1.0) - heard).abs() < 1e-4,
+                "{sent} became {heard}"
+            );
+        }
+        assert_eq!(decode_clip(&[0, 1, 2]), None);
     }
 
     #[test]

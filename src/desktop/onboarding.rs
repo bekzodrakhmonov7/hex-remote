@@ -1224,9 +1224,14 @@ pub fn setup_settled(status: SetupStatus, model_installed: bool) -> bool {
 /// Whether a macOS launch can proceed: every permission and a model whose
 /// file is here, even while its pinned check is pending. The macOS loader
 /// uses the installed file as it is, so recognition must not wait for the
-/// check that only Settings and `hex model use` run.
-pub fn launch_ready(selection: &TranscriptionSelection) -> bool {
-    setup_settled(status(selection), model_installed(selection))
+/// check that only Settings and `hex model use` run. In Remote mode with a
+/// paired server the model lives on the server, so only permissions decide.
+pub fn launch_ready(settings: &crate::app_settings::AppSettings) -> bool {
+    let selection = &settings.transcription;
+    setup_settled(
+        status(selection),
+        settings.transcribes_remotely() || model_installed(selection),
+    )
 }
 
 #[cfg(target_os = "macos")]

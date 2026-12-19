@@ -12,13 +12,18 @@ use zeroize::Zeroizing;
 use super::pairing::{self, Code, Role};
 use super::protocol::{
     self, AUTHORIZATION_SCHEME, Health, Outdated, PROTOCOL_HEADER, PairFinish, PairFinished,
-    PairStart, PairStarted, Refusal, hex, unhex,
+    PairStart, PairStarted, Refusal, Transcript, hex, unhex,
 };
 use crate::app_settings::RemoteServer;
 use crate::net::pinned::{self, Pin};
 
 const PAIR_TIMEOUT: Duration = Duration::from_secs(10);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long the server may take to answer a clip before its own share,
+/// covering a queue behind other devices and loading the Server-wide model.
+const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
+/// The server's time per second of audio, as the engine allows a local run.
+const TRANSCRIBE_SECONDS_PER_AUDIO_SECOND: u32 = 8;
 
 /// How this device proves itself to its paired server: kept apart from
 /// settings.json in an owner-only file, and only good with the server whose
@@ -264,14 +269,106 @@ pub(crate) fn check(server: &RemoteServer, credentials: &Credentials, version: u
     }
 }
 
+/// What the server heard in one clip.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ServerTranscript {
+    pub(crate) text: String,
+    pub(crate) language: Option<String>,
+    pub(crate) model: Option<crate::transcription::models::TranscriptionModelId>,
+}
+
+/// This device's way to its paired server: the server it pinned at Pairing
+/// and the key that proves this device.
+#[derive(Debug)]
+pub(crate) struct Connection {
+    server: RemoteServer,
+    credentials: Credentials,
+    protocol: u32,
+}
+
+impl Connection {
+    pub(crate) fn new(server: RemoteServer, credentials: Credentials, protocol: u32) -> Self {
+        Self {
+            server,
+            credentials,
+            protocol,
+        }
+    }
+
+    /// Sends a whole 16 kHz clip and waits for its text. Every failure is
+    /// this clip's error, worded for the person dictating; nothing is
+    /// retried elsewhere and nothing is written down.
+    pub(crate) fn transcribe(&self, clip: &[f32]) -> Result<ServerTranscript, String> {
+        if clip.len() > protocol::MAX_CLIP_BYTES / 2 {
+            return Err(format!(
+                "The clip is longer than the {} minutes a Remote server takes at once.",
+                protocol::MAX_CLIP_SECONDS / 60
+            ));
+        }
+        let body = Zeroizing::new(protocol::encode_clip(clip));
+        let audio = Duration::from_secs_f64(clip.len() as f64 / 16_000.0);
+        let response = send_as(
+            &self.server.address,
+            Pin::Fingerprint(&self.server.fingerprint),
+            Call {
+                method: "POST",
+                path: protocol::TRANSCRIBE,
+                body: &body,
+                content_type: "application/octet-stream",
+                credentials: Some(&self.credentials),
+                version: self.protocol,
+                timeout: TRANSCRIBE_TIMEOUT + audio * TRANSCRIBE_SECONDS_PER_AUDIO_SECOND,
+            },
+        )
+        .map_err(|failure| match failure {
+            Failure::Outdated(outdated) => outdated.message().to_owned(),
+            Failure::Unreachable(reason) => {
+                format!(
+                    "The Remote server “{}” is unreachable: {reason}",
+                    self.server.name
+                )
+            }
+            Failure::CertificateChanged => ServerState::CertificateChanged.message(),
+        })?;
+        match response.status {
+            200 => {
+                let transcript: Transcript = serde_json::from_slice(&response.body)
+                    .map_err(|_| "The Remote server answered something Hex doesn't understand.")?;
+                Ok(ServerTranscript {
+                    text: transcript.text,
+                    language: transcript.language,
+                    model: transcript.model.and_then(|model| model.parse().ok()),
+                })
+            }
+            401 => Err(ServerState::Rejected.message()),
+            status => Err(
+                serde_json::from_slice::<Refusal>(&response.body).map_or_else(
+                    |_| format!("The Remote server answered HTTP {status}."),
+                    |refusal| refusal.message,
+                ),
+            ),
+        }
+    }
+}
+
 enum Failure {
     Outdated(Outdated),
     Unreachable(String),
     CertificateChanged,
 }
 
-/// One request; a protocol mismatch on either side comes back as
-/// [`Failure::Outdated`] whatever the status.
+/// One request's parts besides where it goes.
+struct Call<'a> {
+    method: &'a str,
+    path: &'a str,
+    body: &'a [u8],
+    content_type: &'a str,
+    credentials: Option<&'a Credentials>,
+    version: u32,
+    timeout: Duration,
+}
+
+/// One JSON request; see [`send_as`].
 #[allow(clippy::too_many_arguments)]
 fn send(
     address: &str,
@@ -283,22 +380,40 @@ fn send(
     version: u32,
     timeout: Duration,
 ) -> Result<pinned::Response, Failure> {
+    send_as(
+        address,
+        pin,
+        Call {
+            method,
+            path,
+            body,
+            content_type: "application/json",
+            credentials,
+            version,
+            timeout,
+        },
+    )
+}
+
+/// One request; a protocol mismatch on either side comes back as
+/// [`Failure::Outdated`] whatever the status.
+fn send_as(address: &str, pin: Pin<'_>, call: Call<'_>) -> Result<pinned::Response, Failure> {
     let mut headers = vec![
-        (PROTOCOL_HEADER, version.to_string()),
-        ("Content-Type", "application/json".to_owned()),
+        (PROTOCOL_HEADER, call.version.to_string()),
+        ("Content-Type", call.content_type.to_owned()),
     ];
-    if let Some(credentials) = credentials {
+    if let Some(credentials) = call.credentials {
         headers.push(("Authorization", credentials.authorization()));
     }
     let response = pinned::send(
         address,
         pin,
         &pinned::Request {
-            method,
-            path,
+            method: call.method,
+            path: call.path,
             headers: &headers,
-            body,
-            timeout,
+            body: call.body,
+            timeout: call.timeout,
         },
     )
     .map_err(|error| match error {
@@ -314,7 +429,7 @@ fn send(
             "{address} isn't a Hex server"
         )));
     };
-    if let Some(outdated) = Outdated::between(version, server) {
+    if let Some(outdated) = Outdated::between(call.version, server) {
         return Err(Failure::Outdated(outdated));
     }
     Ok(response)

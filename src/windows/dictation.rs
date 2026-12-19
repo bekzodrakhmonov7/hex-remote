@@ -160,6 +160,9 @@ pub struct WindowsDictationConfig {
     /// The local API's `/dictations`: a client's dictation recorded beside
     /// the shortcut, one capture at a time.
     pub dictations: DictationQueue,
+    /// Remote mode transcribes on `remote_server` and loads no model here.
+    pub transcription_mode: crate::app_settings::TranscriptionMode,
+    pub remote_server: Option<crate::app_settings::RemoteServer>,
 }
 
 /// A request from outside the keyboard hook, from the tray or a `hex`
@@ -234,6 +237,8 @@ impl WindowsDictationConfig {
             swap_failures: None,
             commands: None,
             dictations: DictationQueue::default(),
+            transcription_mode: settings.transcription_mode,
+            remote_server: settings.remote_server.clone(),
         }
     }
 }
@@ -247,9 +252,14 @@ pub fn run(
     updates: mpsc::Receiver<Box<crate::app_settings::AppSettings>>,
     shutdown: &AtomicBool,
 ) -> Result<()> {
+    // Remote mode transcribes on the paired server and loads no model here.
+    let remote =
+        crate::remote::device_engine(config.transcription_mode, config.remote_server.as_ref())
+            .transpose()?;
+    let remote_mode = remote.is_some();
     // Labs › Free memory when idle: a launch stays parked until the first
     // dictation, as after an idle unload.
-    let transcriber = if crate::labs::unload_idle().is_some() {
+    let transcriber = if remote_mode || crate::labs::unload_idle().is_some() {
         None
     } else {
         Some(LocalTranscriber::load(selection)?)
@@ -302,9 +312,10 @@ pub fn run(
     // The local API transcribes host audio on this engine's model. It is
     // shared before the microphone primes, which waits for a microphone that
     // may never come, so `/streams` runs without one.
-    let mut engine = match transcriber {
-        Some(transcriber) => Arc::new(TranscriptionEngine::start(transcriber)?),
-        None => Arc::new(TranscriptionEngine::start_parked(selection.clone())?),
+    let mut engine = match (remote, transcriber) {
+        (Some(remote), _) => Arc::new(remote),
+        (None, Some(transcriber)) => Arc::new(TranscriptionEngine::start(transcriber)?),
+        (None, None) => Arc::new(TranscriptionEngine::start_parked(selection.clone())?),
     };
     engine.share();
     // With the microphone released the real sample rate is unknown until the
@@ -482,7 +493,10 @@ pub fn run(
                 };
                 emit_current_state(&mut events, phase.is_recording(), pending, &device_label)?;
             }
-            model.want(&next.transcription);
+            // The Remote server owns the model in Remote mode.
+            if !remote_mode {
+                model.want(&next.transcription);
+            }
         }
         // A GPU without room for two copies: the engine swaps in place.
         if phase.is_idle() && !service.is_active() && pending == 0 {

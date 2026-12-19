@@ -146,11 +146,17 @@ pub(crate) fn run(
     updates: mpsc::Receiver<ListenerUpdate>,
 ) -> Result<()> {
     let mut settings = settings.clone();
+    // Remote mode transcribes on the paired server and loads no model here.
+    let remote =
+        crate::remote::device_engine(settings.transcription_mode, settings.remote_server.as_ref())
+            .transpose()?;
+    let remote_mode = remote.is_some();
     // Labs › Free memory when idle: a launch with no model Settings prepared
     // for this listener starts parked, as after an idle unload, until the
     // first dictation. A prepared model starts loaded; the idle timer unloads
     // it.
     let transcriber = match transcriber {
+        _ if remote_mode => None,
         Some(transcriber) => Some(transcriber),
         None if crate::labs::unload_idle().is_some() => None,
         None => Some(LocalTranscriber::load(
@@ -160,9 +166,10 @@ pub(crate) fn run(
     crate::transcription::speech_detector::prewarm();
     // The engine outlives the output worker, which waits on its transcripts.
     // Captures transcribe on it too, holding it weakly.
-    let mut engine = match transcriber {
-        Some(transcriber) => Arc::new(TranscriptionEngine::start(transcriber)?),
-        None => Arc::new(TranscriptionEngine::start_parked(
+    let mut engine = match (remote, transcriber) {
+        (Some(remote), _) => Arc::new(remote),
+        (None, Some(transcriber)) => Arc::new(TranscriptionEngine::start(transcriber)?),
+        (None, None) => Arc::new(TranscriptionEngine::start_parked(
             crate::transcription::custom_models::runnable(&settings.transcription),
         )?),
     };
@@ -510,7 +517,10 @@ pub(crate) fn run(
             });
             if let Some(next) = next_settings.take() {
                 register |= shortcuts(&next) != shortcuts(&settings);
-                model.want(&next.transcription);
+                // The Remote server owns the model in Remote mode.
+                if !remote_mode {
+                    model.want(&next.transcription);
+                }
                 toggle = next.shortcut_mode == crate::dictation::ShortcutMode::Toggle;
                 paste_with_shift.store(next.paste_with_shift, Ordering::Relaxed);
                 if next.indicator_position != settings.indicator_position {

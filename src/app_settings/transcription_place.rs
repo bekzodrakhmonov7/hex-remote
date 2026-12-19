@@ -53,6 +53,47 @@ impl AppSettings {
     /// Transcription mode is Remote and no Remote server is paired, so
     /// nothing can transcribe and no local model is wanted.
     pub(crate) fn no_server_paired(&self) -> bool {
-        self.transcription_mode == TranscriptionMode::Remote
+        self.transcription_mode == TranscriptionMode::Remote && self.remote_server.is_none()
+    }
+
+    /// Transcription mode is Remote with a paired Remote server: the
+    /// listener transcribes there and needs no model on this device.
+    pub(crate) fn transcribes_remotely(&self) -> bool {
+        self.transcription_mode == TranscriptionMode::Remote && self.remote_server.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(mode: TranscriptionMode, paired: bool) -> AppSettings {
+        AppSettings {
+            transcription_mode: mode,
+            remote_server: paired.then(|| RemoteServer {
+                address: "192.0.2.7:7323".into(),
+                name: "Studio".into(),
+                fingerprint: "00".repeat(32),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn only_remote_mode_with_a_paired_server_transcribes_remotely() {
+        for (mode, paired, remotely, unpaired) in [
+            (TranscriptionMode::Local, false, false, false),
+            (TranscriptionMode::Local, true, false, false),
+            (TranscriptionMode::Remote, false, false, true),
+            (TranscriptionMode::Remote, true, true, false),
+        ] {
+            let settings = with(mode, paired);
+            assert_eq!(
+                settings.transcribes_remotely(),
+                remotely,
+                "{mode:?} {paired}"
+            );
+            assert_eq!(settings.no_server_paired(), unpaired, "{mode:?} {paired}");
+        }
     }
 }

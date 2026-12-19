@@ -350,7 +350,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     // A file that only awaits its pinned check is here, and macOS runs it as
     // it is: setup is not what an upgrade needs to reopen, but a missing
     // permission still is.
-    let setup_ready = crate::desktop::onboarding::launch_ready(&settings.transcription);
+    let setup_ready = crate::desktop::onboarding::launch_ready(&settings);
     crate::desktop::onboarding::recheck_after_identity_change(&mut settings, setup_ready);
     // Remote mode with no server paired has nothing to transcribe with, so
     // the listener waits rather than loading a local model.

@@ -601,8 +601,11 @@ impl WindowsDesktopHost {
         self.automatic_preparation = Some(AutomaticSwitch::App);
     }
 
+    /// Whether the listener has what it transcribes with: the selected
+    /// local model, or in Remote mode a paired server.
     fn model_ready(&self) -> bool {
-        crate::desktop::onboarding::model_ready(&self.runtime_selection())
+        self.settings.transcribes_remotely()
+            || crate::desktop::onboarding::model_ready(&self.runtime_selection())
     }
 
     /// Verifies the selected model's file when it is here but unverified

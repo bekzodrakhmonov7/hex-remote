@@ -9,6 +9,8 @@
 
 use std::collections::VecDeque;
 mod backend;
+#[cfg(test)]
+mod fake;
 mod held_model;
 mod local;
 mod model_lease;
@@ -17,6 +19,7 @@ mod ocr;
 pub(crate) mod pause_casing;
 mod pause_chunks;
 mod pause_seams;
+mod remote;
 mod slot;
 mod streaming;
 mod yielding;

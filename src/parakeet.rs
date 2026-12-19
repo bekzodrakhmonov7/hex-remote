@@ -298,19 +298,25 @@ impl DictationWorker {
         let state = Arc::new(Mutex::new(WorkerState::default()));
 
         let (_, selection) = crate::app_settings::transcription_selection();
+        // Remote mode transcribes on the paired server and loads no model here.
+        let remote = crate::remote::device_engine(
+            crate::transcription::mode::applied(),
+            crate::transcription::mode::paired().as_ref(),
+        );
+        let remote_mode = remote.is_some();
         // Labs › Free memory when idle parks a GGUF model at launch too:
         // the first dictation reloads it, so memory stays free until then.
         // Apple Speech holds no model of Hex's and stays loaded.
         let parked = crate::labs::unload_idle().is_some()
             && validate(&selection).is_ok_and(|definition| definition.runtime.is_gguf());
-        let engine = if parked {
-            TranscriptionEngine::start_parked(selection)
-        } else {
-            TranscriptionEngine::start(WarmTranscriber::default())
+        let engine = match remote {
+            Some(remote) => remote,
+            None if parked => TranscriptionEngine::start_parked(selection),
+            None => TranscriptionEngine::start(WarmTranscriber::default()),
         };
         let engine = match engine {
             Ok(engine) => {
-                if !parked {
+                if !parked && !remote_mode {
                     let events = event_sender.clone();
                     let _ = engine.run(move |model| {
                         prioritize_inference_thread();

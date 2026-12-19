@@ -4,8 +4,8 @@
 //! keeps the bookkeeping every backend shares (dictation's claim on the
 //! engine, the vocabulary a dictation hears, which background work is still
 //! current, and idle time), and hands the work itself to its [`Backend`].
-//! [`super::Local`], which drives a model loaded on this device, is the only
-//! backend.
+//! [`super::Local`] drives a model loaded on this device; `remote::Remote`
+//! sends each clip to the paired Remote server instead (Remote mode).
 
 use super::*;
 

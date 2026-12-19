@@ -2,7 +2,9 @@
 //! model or the speech detector onto this device. In Remote mode the Remote
 //! server owns every model, so nothing here downloads one (`GLOSSARY.md`).
 
-use crate::app_settings::TranscriptionMode;
+use std::sync::Mutex;
+
+use crate::app_settings::{RemoteServer, TranscriptionMode};
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -21,6 +23,31 @@ pub(crate) fn set(mode: TranscriptionMode) {
     REMOTE.store(remote, Ordering::Relaxed);
     #[cfg(test)]
     REMOTE.with(|cell| cell.set(remote));
+}
+
+/// The paired Remote server as settings last published it, for a listener
+/// that starts from published settings (macOS).
+static PAIRED: Mutex<Option<RemoteServer>> = Mutex::new(None);
+
+pub(crate) fn set_paired(server: Option<&RemoteServer>) {
+    *PAIRED.lock().unwrap_or_else(|error| error.into_inner()) = server.cloned();
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn paired() -> Option<RemoteServer> {
+    PAIRED
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn applied() -> TranscriptionMode {
+    if is_remote() {
+        TranscriptionMode::Remote
+    } else {
+        TranscriptionMode::Local
+    }
 }
 
 pub(crate) fn is_remote() -> bool {

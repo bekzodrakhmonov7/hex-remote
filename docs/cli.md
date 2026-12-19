@@ -502,6 +502,15 @@ server's address, name, and fingerprint as the read-only
 mode as it is. Every request states a protocol version; when the two differ,
 the side with the older one is named.
 
+With `transcription_mode` `remote` and a paired server, the listener (on
+every OS) loads no model and creates no model or speech detector file: each
+dictation's whole clip goes to the server as 16 kHz 16-bit PCM (at most 15
+minutes), the server's engine transcribes it in memory with the Server-wide
+model, and only the text comes back. Transforms, paste, and History run on
+this device. A failed request fails that dictation with its reason, and
+nothing falls back to a local model. The mode and the paired server apply
+when the listener starts.
+
 `hex status` with a paired server asks it directly (this needs no running
 Hex) and adds `remote_server` to the reply, and a `Server` line:
 
