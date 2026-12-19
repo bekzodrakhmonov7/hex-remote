@@ -1,0 +1,122 @@
+//! `hex serve`, `hex remote pair`, and the paired server's line in
+//! `hex status`.
+
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use color_eyre::eyre::{Result, WrapErr, eyre};
+
+use super::client::{self, Credentials, ServerState};
+use super::pairing::Code;
+use super::protocol::PROTOCOL_VERSION;
+use super::serve::{CODE_LIFETIME, ServeConfig, Server};
+use crate::app_settings::{AppSettings, TranscriptionMode};
+use crate::control::RemoteServerReport;
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// `hex serve`: the transcription engine, model, and speech detector in
+/// Local mode, listening for Paired devices until Ctrl-C. Never a window,
+/// keyboard hook, or microphone.
+pub(crate) fn serve(listen: SocketAddr, name: Option<String>) -> Result<()> {
+    let _ = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .try_init();
+    // Settings errors never prevent a start; the server only reads the model.
+    let settings = AppSettings::load().unwrap_or_default();
+    // The server is where models live, whatever this computer's own Hex uses.
+    crate::transcription::mode::set(TranscriptionMode::Local);
+    crate::transcription::speech_detector::start_download();
+    let selection = settings.transcription.clone();
+    let engine = crate::transcription::engine::TranscriptionEngine::start_parked(selection.clone())
+        .wrap_err("couldn't start the transcription engine")?;
+    let name = name
+        .or_else(super::host_name)
+        .unwrap_or_else(|| "Hex server".into());
+    let server = Server::start(
+        ServeConfig {
+            bind: listen,
+            name: name.clone(),
+            dir: super::server_files::default_dir()?,
+            code_lifetime: CODE_LIFETIME,
+            protocol: PROTOCOL_VERSION,
+        },
+        engine,
+    )?;
+    ctrlc::set_handler(|| STOP.store(true, Ordering::Release))
+        .wrap_err("couldn't watch for Ctrl-C")?;
+    let definition = crate::transcription::models::definition(selection.model);
+    let installed = crate::transcription::models::is_installed(&definition, &selection.language);
+    println!("Hex server “{name}” listening on {}", server.address());
+    println!("Certificate fingerprint: {}", server.fingerprint());
+    println!(
+        "Model: {}{}",
+        definition.name,
+        if installed {
+            ""
+        } else {
+            " (not installed yet)"
+        }
+    );
+    if let Some(code) = server.pairing_code() {
+        println!(
+            "Pairing code: {} (works once, for {} minutes)",
+            code.display(),
+            CODE_LIFETIME.as_secs() / 60
+        );
+        println!(
+            "On your device, run: hex remote pair <this computer's address> {}",
+            code.display().replace(' ', "")
+        );
+    }
+    server.wait(&STOP);
+    Ok(())
+}
+
+/// `hex remote pair`: pairs, then saves the device key (owner-only) and the
+/// server's address, name, and fingerprint (settings.json).
+pub(crate) fn pair(address: &str, code: &str, name: Option<String>) -> Result<()> {
+    let code = Code::parse(code)
+        .ok_or_else(|| eyre!("A pairing code is the 6 digits `hex serve` printed."))?;
+    let name = name
+        .or_else(super::host_name)
+        .unwrap_or_else(|| "Hex device".into());
+    let paired = client::pair(address, &code, &name, PROTOCOL_VERSION)
+        .map_err(|error| eyre!("Couldn't pair: {error}"))?;
+    let before = AppSettings::load()?;
+    paired.credentials.save(&Credentials::default_path()?)?;
+    let mut after = before.clone();
+    after.remote_server = Some(paired.server.clone());
+    before
+        .update(&after)
+        .wrap_err("couldn't save the paired server")?;
+    println!(
+        "Paired with “{}” at {}.",
+        paired.server.name, paired.server.address
+    );
+    if before.transcription_mode == TranscriptionMode::Local {
+        println!(
+            "Transcription stays on this device until you run: hex settings set transcription_mode remote"
+        );
+    }
+    Ok(())
+}
+
+/// How the paired server answers, for `hex status`; `None` when no server
+/// is paired, without touching the network.
+pub(crate) fn server_status() -> Option<RemoteServerReport> {
+    let server = AppSettings::load().ok()?.remote_server?;
+    let state = Credentials::default_path()
+        .ok()
+        .and_then(|path| Credentials::load_for(&path, &server.fingerprint))
+        .map_or(ServerState::Rejected, |credentials| {
+            client::check(&server, &credentials, PROTOCOL_VERSION)
+        });
+    Some(RemoteServerReport {
+        name: server.name,
+        address: server.address,
+        state: state.label().into(),
+        message: state.message(),
+    })
+}

@@ -87,6 +87,16 @@ const fn read_only(name: &'static str, kind: Kind, about: &'static str, why: &'s
     }
 }
 
+/// The paired Remote server's identity: only Pairing writes it, and none
+/// means no server is paired.
+const fn set_by_pairing(name: &'static str, about: &'static str) -> Key {
+    Key {
+        optional: true,
+        read_only: Some(PAIRING),
+        ..key(name, Kind::Text, about)
+    }
+}
+
 /// A setting only dev builds offer; stable keeps it but never writes it.
 const fn dev(name: &'static str, kind: Kind, about: &'static str) -> Key {
     Key {
@@ -96,6 +106,7 @@ const fn dev(name: &'static str, kind: Kind, about: &'static str) -> Key {
 }
 
 const UNIT: Kind = Kind::Number { min: 0.0, max: 1.0 };
+const PAIRING: &str = "pair with a server with `hex remote pair <address> <code>`";
 const MODEL_CHANGE: &str = "change the transcription model with `hex model use`";
 
 pub(super) const KEYS: &[Key] = &[
@@ -1283,6 +1294,18 @@ pub(super) const KEYS: &[Key] = &[
         "transcription_mode",
         Kind::Choice(&["local", "remote"]),
         "Where speech becomes text: local (a model on this device) or remote (a paired server; nothing downloads here)",
+    ),
+    set_by_pairing(
+        "remote_server.address",
+        "The paired Remote server's address (host:port); none when no server is paired",
+    ),
+    set_by_pairing(
+        "remote_server.name",
+        "The name the paired Remote server gave at Pairing",
+    ),
+    set_by_pairing(
+        "remote_server.fingerprint",
+        "The SHA-256 fingerprint of the paired Remote server's certificate, which every connection must present",
     ),
     key(
         "transcription_device",

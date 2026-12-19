@@ -71,7 +71,7 @@ pub use screenshots::{
     pending_screenshot_choices, queue_screenshot_choice, settle_screenshot_choices,
 };
 pub use slots::{HotkeySlot, ShortcutRefusal, ShortcutValidationError, validate_shortcut};
-pub use transcription_place::{TranscriptionDevice, TranscriptionMode};
+pub use transcription_place::{RemoteServer, TranscriptionDevice, TranscriptionMode};
 pub use typing_speed::{
     DEFAULT_TYPING_WPM, MAX_TYPING_WPM, MIN_TYPING_WPM, clamp as clamp_typing_wpm,
 };
@@ -368,6 +368,9 @@ pub struct AppSettings {
     pub show_dock_icon: bool,
     /// Local or Remote transcription; see [`TranscriptionMode`].
     pub transcription_mode: TranscriptionMode,
+    /// The paired Remote server (`hex remote pair`); omitted when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_server: Option<RemoteServer>,
     pub transcription: TranscriptionSelection,
     pub chinese_script: ChineseScript,
     #[serde(default = "chinese::default_cjk_spacing")]
@@ -540,6 +543,7 @@ impl Default for AppSettings {
             terminal_paste_hotkey: None,
             show_dock_icon: true,
             transcription_mode: TranscriptionMode::Local,
+            remote_server: None,
             transcription: default_transcription(),
             chinese_script: ChineseScript::default(),
             cjk_spacing: chinese::default_cjk_spacing(),

@@ -18,6 +18,7 @@
 
 mod download;
 mod families;
+pub mod pinned;
 mod proxy;
 #[cfg(any(target_os = "windows", test))]
 mod proxy_sign_in;

@@ -92,7 +92,9 @@ hex
 ├── check-for-updates              check for an update now
 ├── launch-at-login [on|off]       report or change Launch at Login (macOS: installed Hex.app only; Windows Run key; Linux XDG autostart)
 ├── completions <shell>            print a completion script for hex
-└── logs [--process] [-n N] [-f]   tail live.ndjson (or process.log); no running Hex needed
+├── logs [--process] [-n N] [-f]   tail live.ndjson (or process.log); no running Hex needed
+├── serve [--listen A] [--name N]  run Hex headless as a Remote server for Paired devices (below)
+└── remote pair <address> <code> [--name N]  pair this device with a `hex serve` (below)
 ```
 
 `dictation start` locks the recording, as a double tap would: `dictation stop`
@@ -476,6 +478,38 @@ the model doesn't take (`invalid-value`) or a model that isn't installed
 (`not-installed`), and, for restore, when nothing was replaced
 (`no-previous-transcript`). There is no model override: another model would
 need a second copy in memory beside dictation's.
+
+## `hex serve` and `hex remote pair`
+
+`hex serve` runs Hex headless as a Remote server (`GLOSSARY.md`, ADR 0001):
+the transcription engine and speech detector run here in Local mode, and it
+listens over HTTPS (default `0.0.0.0:7323`, `--listen` to change) for Paired
+devices only. It never opens a window, keyboard hooks, or the microphone,
+and it keeps no audio or transcripts. On its first run it makes a
+self-signed certificate; it and the Paired devices (each with only a hash of
+its device key) stay in `<Application Support>/hex/serve/`, owner-only. It
+prints the certificate fingerprint and a 6-digit pairing code that works
+once, for 10 minutes, and retires after 5 wrong tries; restart `hex serve`
+for another. Ctrl-C stops it.
+
+`hex remote pair <address> <code>` pairs this device with it (the address
+takes `:port` unless it is 7323). The code is proven with SPAKE2 and bound
+to the certificate the device saw, so a wrong code, or a server in between,
+fails without pairing; the device then pins that certificate. It saves the
+server's address, name, and fingerprint as the read-only
+`remote_server.*` settings and this device's key in the owner-only
+`<Application Support>/hex/remote-server-key.json`. It leaves Transcription
+mode as it is. Every request states a protocol version; when the two differ,
+the side with the older one is named.
+
+`hex status` with a paired server asks it directly (this needs no running
+Hex) and adds `remote_server` to the reply, and a `Server` line:
+
+```ts
+remote_server.state  reachable | unreachable | update-device | update-server |
+                     certificate-changed | not-paired (the server no longer knows this device)
+remote_server.message  the same, for a person
+```
 
 ## `hex dev call-window` (dev builds, macOS)
 

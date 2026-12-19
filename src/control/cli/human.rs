@@ -382,6 +382,12 @@ pub(super) fn human_status(report: &StatusReport) -> String {
             }
         )
     };
+    let server = report
+        .remote_server
+        .as_ref()
+        .map_or_else(String::new, |server| {
+            format!("Server       {}\n", server_line(server))
+        });
     let window = match (&report.window.pane, report.window.open) {
         (Some(pane), true) => format!("open ({pane})"),
         (None, true) => "open".into(),
@@ -398,6 +404,7 @@ pub(super) fn human_status(report: &StatusReport) -> String {
          Permissions  {permission_line}\n\
          Window       {window}\n\
          Update       {}\n\
+         {server}\
          Labs         {}\n",
         report.app_version,
         report.pid,
@@ -415,6 +422,11 @@ pub(super) fn human_status(report: &StatusReport) -> String {
             names => names.join(", "),
         },
     )
+}
+
+/// The paired Remote server as `hex status` found it.
+pub(crate) fn server_line(server: &crate::control::RemoteServerReport) -> String {
+    format!("{} ({}): {}", server.name, server.address, server.message)
 }
 
 /// The loaded speech model's device as a person reads it: "Vulkan — AMD

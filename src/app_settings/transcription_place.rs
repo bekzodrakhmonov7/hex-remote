@@ -37,6 +37,18 @@ impl TranscriptionMode {
     pub const ALL: [Self; 2] = [Self::Local, Self::Remote];
 }
 
+/// The Remote server this device completed Pairing with: where it is, what
+/// it calls itself, and the SHA-256 fingerprint of the certificate every
+/// connection must present. The device key that proves this device to the
+/// server is a credential, so it lives in its own owner-only file
+/// (`remote::credentials`), never in settings.json.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RemoteServer {
+    pub address: String,
+    pub name: String,
+    pub fingerprint: String,
+}
+
 impl AppSettings {
     /// Transcription mode is Remote and no Remote server is paired, so
     /// nothing can transcribe and no local model is wanted.

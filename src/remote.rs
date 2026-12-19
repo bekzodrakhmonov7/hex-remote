@@ -1,0 +1,67 @@
+//! Remote transcription (`GLOSSARY.md`, ADR 0001): `hex serve`, the headless
+//! Hex that transcribes for its Paired devices, and Pairing from the device
+//! (`hex remote pair`). Security-critical: `hex serve` listens beyond this
+//! computer, so it answers only Pairing (a short-lived code proven through
+//! SPAKE2) and Paired devices' keys, over TLS whose certificate each device
+//! pinned at Pairing, and both sides check the protocol version every time.
+
+pub(crate) mod cli;
+mod client;
+mod pairing;
+mod protocol;
+mod serve;
+mod server_files;
+#[cfg(test)]
+mod tests;
+
+/// This computer's name, for what a server or device calls itself.
+pub(crate) fn host_name() -> Option<String> {
+    #[cfg(unix)]
+    let name = {
+        let mut buffer = [0_u8; 256];
+        // SAFETY: the buffer is writable for its whole length.
+        let result = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
+        (result == 0).then(|| {
+            let end = buffer
+                .iter()
+                .position(|&byte| byte == 0)
+                .unwrap_or(buffer.len());
+            String::from_utf8_lossy(&buffer[..end]).into_owned()
+        })
+    };
+    #[cfg(windows)]
+    let name = std::env::var("COMPUTERNAME").ok();
+    name.map(|name| name.trim_end_matches(".local").trim().to_owned())
+        .filter(|name| !name.is_empty())
+}
+
+/// A fresh folder under the temp directory, removed when the test ends.
+#[cfg(test)]
+pub(crate) struct TempDir(std::path::PathBuf);
+
+#[cfg(test)]
+impl TempDir {
+    pub(crate) fn new(tag: &str) -> Self {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static SEQUENCE: AtomicU32 = AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "hex-remote-{}-{tag}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}

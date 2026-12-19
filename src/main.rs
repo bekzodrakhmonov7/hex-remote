@@ -83,6 +83,7 @@ mod personal_commands;
 mod policy;
 #[cfg(target_os = "macos")]
 mod recognition;
+mod remote;
 mod rune_hud;
 mod rune_ui;
 #[cfg(any(all(test, target_os = "linux"), all(target_os = "macos", hex_capture)))]
