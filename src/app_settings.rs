@@ -33,6 +33,7 @@ pub(crate) use persistence::LaunchLoad;
 pub(crate) use persistence::LaunchNote;
 mod shortcut_repair;
 mod slots;
+mod transcription_place;
 mod typing_speed;
 
 #[cfg(hex_capture)]
@@ -70,6 +71,7 @@ pub use screenshots::{
     pending_screenshot_choices, queue_screenshot_choice, settle_screenshot_choices,
 };
 pub use slots::{HotkeySlot, ShortcutRefusal, ShortcutValidationError, validate_shortcut};
+pub use transcription_place::{TranscriptionDevice, TranscriptionMode};
 pub use typing_speed::{
     DEFAULT_TYPING_WPM, MAX_TYPING_WPM, MIN_TYPING_WPM, clamp as clamp_typing_wpm,
 };
@@ -186,22 +188,6 @@ pub fn env_hex_experimental_mic() -> bool {
     std::env::var("HEX_EXPERIMENTAL_MIC")
         .ok()
         .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"))
-}
-
-/// Where Linux and Windows run the speech model (#856): Auto picks a GPU
-/// unless it failed before under its current driver, then the CPU.
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TranscriptionDevice {
-    #[default]
-    Auto,
-    Gpu,
-    Cpu,
-}
-
-#[cfg(test)]
-impl TranscriptionDevice {
-    pub const ALL: [Self; 3] = [Self::Auto, Self::Gpu, Self::Cpu];
 }
 
 /// Where the recording HUD appears while dictating.
@@ -380,6 +366,8 @@ pub struct AppSettings {
     /// Linux). Unbound by default and ignored while its Labs toggle is off.
     pub terminal_paste_hotkey: Option<HotkeyBinding>,
     pub show_dock_icon: bool,
+    /// Local or Remote transcription; see [`TranscriptionMode`].
+    pub transcription_mode: TranscriptionMode,
     pub transcription: TranscriptionSelection,
     pub chinese_script: ChineseScript,
     #[serde(default = "chinese::default_cjk_spacing")]
@@ -551,6 +539,7 @@ impl Default for AppSettings {
             extra_dictation_hotkeys: Vec::new(),
             terminal_paste_hotkey: None,
             show_dock_icon: true,
+            transcription_mode: TranscriptionMode::Local,
             transcription: default_transcription(),
             chinese_script: ChineseScript::default(),
             cjk_spacing: chinese::default_cjk_spacing(),
@@ -897,6 +886,7 @@ impl AppSettings {
         INDICATOR_POSITION.store(self.indicator_position as u8, Ordering::Relaxed);
         #[cfg(not(target_os = "macos"))]
         crate::transcription::local_transcriber::set_device(self.transcription_device);
+        crate::transcription::mode::set(self.transcription_mode);
         RECORDING_DUCK_VOLUME.store(self.recording_duck_volume.to_bits(), Ordering::Relaxed);
         RECORDING_AUDIO_BEHAVIOR.store(self.recording_audio_behavior.encoded(), Ordering::Relaxed);
         PAUSE_BROWSER_MEDIA.store(self.pause_browser_media, Ordering::Relaxed);

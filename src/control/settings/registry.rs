@@ -1280,6 +1280,11 @@ pub(super) const KEYS: &[Key] = &[
         "Interface language; none follows the system",
     ),
     key(
+        "transcription_mode",
+        Kind::Choice(&["local", "remote"]),
+        "Where speech becomes text: local (a model on this device) or remote (a paired server; nothing downloads here)",
+    ),
+    key(
         "transcription_device",
         Kind::Choice(&["auto", "gpu", "cpu"]),
         "Where the speech model runs: auto (a GPU unless it failed before), gpu, or cpu (Linux and Windows)",

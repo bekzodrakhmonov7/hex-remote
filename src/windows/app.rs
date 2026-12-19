@@ -632,6 +632,11 @@ impl WindowsDesktopHost {
         if self.is_running() {
             return;
         }
+        // Remote mode checks and downloads no local model.
+        if self.settings.no_server_paired() {
+            self.status = ListenerStatus::NoServerPaired;
+            return;
+        }
         let selection = self.runtime_selection();
         if !self.model_ready() {
             // Only a preparation for the selected model (its check, or a

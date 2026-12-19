@@ -208,6 +208,8 @@ fn prepare_selection(
         Ok(())
     };
     (|| -> color_eyre::Result<()> {
+        // Remote mode prepares models on the Remote server, never here.
+        crate::transcription::mode::ensure_local_downloads()?;
         let model = crate::transcription::models::validate(selection)?;
         if model.runtime.is_gguf() {
             if installed_only {

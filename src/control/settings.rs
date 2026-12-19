@@ -1129,6 +1129,29 @@ mod tests {
         assert_eq!(names.len(), keys().count(), "a key is listed twice");
     }
 
+    #[test]
+    fn transcription_mode_reads_and_sets_local_and_remote() {
+        use crate::app_settings::TranscriptionMode;
+        let default = AppSettings::default();
+        assert_eq!(
+            get(&default, "transcription_mode").unwrap()[0].value,
+            Value::String("local".into())
+        );
+        let remote = apply(&default, "transcription_mode", "remote", &rules())
+            .unwrap()
+            .settings;
+        assert_eq!(remote.transcription_mode, TranscriptionMode::Remote);
+        assert_eq!(
+            get(&remote, "transcription_mode").unwrap()[0].value,
+            Value::String("remote".into())
+        );
+        let local = apply(&remote, "transcription_mode", "local", &rules())
+            .unwrap()
+            .settings;
+        assert_eq!(local.transcription_mode, TranscriptionMode::Local);
+        assert!(apply(&default, "transcription_mode", "cloud", &rules()).is_err());
+    }
+
     /// Fails when a Labs feature's `settings_key()` is missing from `keys()`,
     /// is not a boolean key, or points to a different `AppSettings` field than
     /// `Feature::on` / `Feature::set`.

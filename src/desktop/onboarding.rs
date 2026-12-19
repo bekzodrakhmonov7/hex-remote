@@ -275,6 +275,9 @@ pub struct Flow {
     /// The recommended model waits for the person: a scan for models already
     /// on this computer is running, or found one and they choose.
     download_held: bool,
+    /// Transcription mode is Remote: the Remote server owns the model, so the
+    /// tour never downloads one here.
+    remote: bool,
     advance_due: bool,
     relaunch: RelaunchState,
     /// macOS 27.3 split Accessibility from System & App Protection Override,
@@ -305,6 +308,7 @@ impl Flow {
             download_requested: false,
             pick_failed: false,
             download_held: false,
+            remote: false,
             advance_due: false,
             relaunch: RelaunchState::Idle,
             post_event_split: false,
@@ -325,6 +329,11 @@ impl Flow {
     /// person can choose a model already on this computer instead.
     pub fn hold_download(&mut self, held: bool) {
         self.download_held = held;
+    }
+
+    /// Follows Transcription mode: in Remote mode nothing downloads here.
+    pub fn set_remote(&mut self, remote: bool) {
+        self.remote = remote;
     }
 
     /// The model the person picked can't run here, so no download will start
@@ -522,6 +531,7 @@ impl Flow {
             && !self.download_requested
             && !self.download_held
             && !self.pick_failed
+            && !self.remote
         {
             self.download_requested = true;
             return Effect::DownloadModel;
@@ -595,7 +605,9 @@ impl Flow {
             // The model can be retried from any step: its progress follows
             // the whole tour.
             SetupItem::Model
-                if !self.status.transcription_model && self.model.downloading.is_none() =>
+                if !self.remote
+                    && !self.status.transcription_model
+                    && self.model.downloading.is_none() =>
             {
                 self.model.failed = false;
                 self.pick_failed = false;
@@ -1945,6 +1957,34 @@ mod tests {
             flow.on(Input::Grant(SetupItem::Model)),
             Effect::None,
             "a running download is not restarted"
+        );
+    }
+
+    #[test]
+    fn remote_mode_never_downloads_a_model_on_this_device() {
+        let mut flow = Flow::new(Step::Welcome, fresh_status(), true, true);
+        flow.set_remote(true);
+        let failed = ModelProgress {
+            failed: true,
+            ..ModelProgress::default()
+        };
+        let mut effects = vec![flow.on(Input::Status(fresh_status(), ModelProgress::default()))];
+        effects.push(flow.on(Input::Grant(SetupItem::Model)));
+        effects.push(flow.on(Input::Continue));
+        effects.push(flow.on(Input::Status(fresh_status(), failed)));
+        effects.push(flow.on(Input::Grant(SetupItem::Model)));
+        effects.push(flow.on(Input::Status(fresh_status(), ModelProgress::default())));
+        assert!(
+            !effects.contains(&Effect::DownloadModel),
+            "Remote mode asked for a local download: {effects:?}"
+        );
+        assert_eq!(flow.view().model, ItemStatus::Todo);
+
+        flow.set_remote(false);
+        assert_eq!(
+            flow.on(Input::Status(fresh_status(), ModelProgress::default())),
+            Effect::DownloadModel,
+            "back on Local, the tour downloads as before"
         );
     }
 

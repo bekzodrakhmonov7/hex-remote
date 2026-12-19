@@ -71,6 +71,8 @@ impl AppleSpeech {
     }
 
     pub fn load(selection: &crate::transcription::models::TranscriptionSelection) -> Result<Self> {
+        // Preparing a session can download macOS's speech assets.
+        crate::transcription::mode::ensure_local_downloads()?;
         let mut error = ptr::null_mut();
         let session = with_locale(&selection.language, |locale| unsafe {
             hex_apple_speech_prepare(locale, &mut error)

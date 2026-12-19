@@ -88,6 +88,7 @@ pub(super) fn entries(
             super::translate_lab::FRENCH,
             super::screenshot_workflow::FRENCH,
             super::local_ocr::FRENCH,
+            super::remote_mode::FRENCH,
         ],
         Language::Portuguese => &[
             PORTUGUESE,
@@ -154,6 +155,7 @@ pub(super) fn entries(
             super::translate_lab::PORTUGUESE,
             super::screenshot_workflow::PORTUGUESE,
             super::local_ocr::PORTUGUESE,
+            super::remote_mode::PORTUGUESE,
         ],
         Language::Russian => &[
             RUSSIAN,
@@ -220,6 +222,7 @@ pub(super) fn entries(
             super::translate_lab::RUSSIAN,
             super::screenshot_workflow::RUSSIAN,
             super::local_ocr::RUSSIAN,
+            super::remote_mode::RUSSIAN,
         ],
         Language::Hungarian => &[
             HUNGARIAN,
@@ -286,6 +289,7 @@ pub(super) fn entries(
             super::translate_lab::HUNGARIAN,
             super::screenshot_workflow::HUNGARIAN,
             super::local_ocr::HUNGARIAN,
+            super::remote_mode::HUNGARIAN,
         ],
         Language::Turkish => &[
             TURKISH,
@@ -352,6 +356,7 @@ pub(super) fn entries(
             super::translate_lab::TURKISH,
             super::screenshot_workflow::TURKISH,
             super::local_ocr::TURKISH,
+            super::remote_mode::TURKISH,
         ],
     };
 

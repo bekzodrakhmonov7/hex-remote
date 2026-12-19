@@ -43,6 +43,8 @@ pub(crate) enum ListenerStatus {
     Disabling,
     CouldNotEnable,
     ModelRequired,
+    /// Transcription mode is Remote and no Remote server is paired yet.
+    NoServerPaired,
     WaitingForSetup,
     Stopped,
     Sleeping,
@@ -51,13 +53,14 @@ pub(crate) enum ListenerStatus {
 }
 
 impl ListenerStatus {
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Disabled,
         Self::Enabling,
         Self::Enabled,
         Self::Disabling,
         Self::CouldNotEnable,
         Self::ModelRequired,
+        Self::NoServerPaired,
         Self::WaitingForSetup,
         Self::Stopped,
         Self::Sleeping,
@@ -74,6 +77,7 @@ impl ListenerStatus {
             Self::Disabling => "Disabling…",
             Self::CouldNotEnable => "Couldn't enable",
             Self::ModelRequired => "Model required",
+            Self::NoServerPaired => "No server paired",
             Self::WaitingForSetup => "Waiting for setup",
             Self::Stopped => "Stopped",
             Self::Sleeping => "Sleeping",

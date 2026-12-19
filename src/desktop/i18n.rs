@@ -60,6 +60,7 @@ mod only_my_languages;
 mod paste_dictation_audio;
 mod paste_inspector;
 mod portuguese;
+mod remote_mode;
 mod rise_and_fall;
 mod routing;
 mod russian;
@@ -411,6 +412,7 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         hide_unanswered_invites::TRANSLATIONS,
         translate_lab::TRANSLATIONS,
         local_ocr::TRANSLATIONS,
+        remote_mode::TRANSLATIONS,
     ];
     TABLES.iter().flat_map(|table| table.iter())
 }

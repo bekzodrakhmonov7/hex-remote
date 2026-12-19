@@ -222,6 +222,7 @@ impl AppSettings {
         crate::dictation::vocabulary::apply(&settings.vocabulary, settings.vocabulary_boost);
         #[cfg(not(target_os = "macos"))]
         crate::transcription::local_transcriber::set_device(settings.transcription_device);
+        crate::transcription::mode::set(settings.transcription_mode);
         Some(settings)
     }
 

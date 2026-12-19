@@ -118,12 +118,14 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         .platform
         .stale(crate::desktop::onboarding::PermissionKind::Accessibility);
     let accessibility_split = ui.platform.accessibility_split;
+    let remote = remote(ui);
     let accessibility_restart_done = ui.platform.accessibility_restart_done;
     let Some(tour) = &mut ui.tour else {
         return false;
     };
     let before = tour.flow.view();
     let step = before.step;
+    tour.flow.set_remote(remote);
     tour.flow.set_post_event_split(accessibility_split);
     tour.flow
         .set_post_event_restart_done(accessibility_restart_done);
@@ -151,13 +153,20 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
 }
 
 pub(super) fn input(ui: &mut Ui, input: Input) {
+    let remote = remote(ui);
     let Some(tour) = &mut ui.tour else {
         return;
     };
+    tour.flow.set_remote(remote);
     let step = tour.flow.step();
     let effect = tour.flow.on(input);
     apply(ui, effect);
     remember_step(ui, step);
+}
+
+/// Transcription mode is Remote: the tour downloads nothing here.
+fn remote(ui: &Ui) -> bool {
+    ui.settings.transcription_mode == crate::app_settings::TranscriptionMode::Remote
 }
 
 /// Saves a new step so a run quit part-way resumes there. The story sounds

@@ -32,6 +32,20 @@ pub(super) struct PendingPreparation {
 }
 
 impl LinuxDesktopHost {
+    /// Why Enable can't even look for a model, if it can't. Defaults are only
+    /// an editable recovery projection after a failed load: they must never
+    /// become a recording configuration until saved successfully. Remote
+    /// mode with no server paired checks and downloads no local model.
+    pub(super) fn start_refusal(&self) -> Option<ListenerStatus> {
+        if !self.settings_valid {
+            Some(ListenerStatus::CouldNotEnable)
+        } else if self.settings.no_server_paired() {
+            Some(ListenerStatus::NoServerPaired)
+        } else {
+            None
+        }
+    }
+
     /// Downloads (manual) or verifies (a switch, or Enable) and loads a model
     /// off the host thread. `automatic` is a keyboard switch, which a manual
     /// choice supersedes; a check is not automatic.
