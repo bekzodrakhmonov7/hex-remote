@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::protocol::{Preparing, ServerModel, Stage};
+use super::protocol::{Preparing, ServerModel, ServerModels, Stage};
 use crate::transcription::engine::TranscriptionEngine;
 use crate::transcription::models::{
     self as transcription_models, ModelPreparationStage, ModelRef, TranscriptionModelId,
@@ -165,11 +165,11 @@ impl Models {
     }
 
     /// The Models, the Server-wide model, and the change under way.
-    pub(super) fn list(&self, name: &str, devices: usize) -> super::protocol::ServerModels {
+    pub(super) fn list(&self, name: &str, devices: usize) -> ServerModels {
         let language = self.language();
         let models = self.catalog.models(&language);
         let state = self.lock();
-        super::protocol::ServerModels {
+        ServerModels {
             name: name.to_owned(),
             devices,
             selected: state

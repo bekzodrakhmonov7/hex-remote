@@ -17,10 +17,9 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde::Serialize;
 
 use super::pairing::{self, Code, Role, Secret};
-use super::protocol::ChooseModel;
 use super::protocol::{
-    self, AUTHORIZATION_SCHEME, Health, PROTOCOL_HEADER, PairFinish, PairFinished, PairStart,
-    PairStarted, Refusal, Transcript, hex, unhex,
+    self, AUTHORIZATION_SCHEME, ChooseModel, Health, PROTOCOL_HEADER, PairFinish, PairFinished,
+    PairStart, PairStarted, Refusal, Transcript, hex, unhex,
 };
 use super::server_files::{Devices, Identity};
 use super::server_models::{Catalog, Models, Unchosen};

@@ -100,8 +100,10 @@ fn request(ui: &mut Ui, after: Duration, model: Option<String>) {
 }
 
 fn fingerprint(ui: &Ui) -> Option<String> {
-    let server = ui.settings.remote_server.as_ref()?;
-    Some(server.fingerprint.clone())
+    ui.settings
+        .remote_server
+        .as_ref()
+        .map(|server| server.fingerprint.clone())
 }
 
 /// Asks the server to make `model` the Server-wide model.
@@ -155,13 +157,13 @@ fn used_by(devices: usize) -> String {
 
 /// General's basics `rows` ending with the Speech model row in Remote mode.
 pub(super) fn with_general_row(ui: &Ui, p: Paint, mut rows: Vec<CardRow>) -> Vec<CardRow> {
-    rows.push(row_in_general(ui, p).into());
+    rows.push(general_row(ui, p).into());
     rows
 }
 
 /// General's Speech model row in Remote mode: the Server-wide model, the
 /// server it runs on, and how many devices share it.
-fn row_in_general(ui: &Ui, p: Paint) -> El {
+fn general_row(ui: &Ui, p: Paint) -> El {
     let server = server_name(ui);
     let list = ui.server_models.list.as_ref();
     let label = list
@@ -265,7 +267,6 @@ fn model_row(ui: &Ui, p: Paint, list: &ServerModels, model: &ServerModel) -> El 
         .preparing
         .as_ref()
         .filter(|preparing| preparing.model == model.id);
-    let size = model.bytes.map(super::picker::bytes_label);
     let description = if let Some(preparing) = preparing {
         Some(match preparing.stage {
             Stage::Downloading => tr("Downloading").to_owned(),
@@ -275,7 +276,7 @@ fn model_row(ui: &Ui, p: Paint, list: &ServerModels, model: &ServerModel) -> El 
     } else if model.installed {
         Some(tr("Downloaded").to_owned())
     } else {
-        size.clone()
+        model.bytes.map(super::picker::bytes_label)
     };
     let asked = ui.server_models.asked.as_deref() == Some(model.id.as_str());
     let control = if let Some(preparing) = preparing {
