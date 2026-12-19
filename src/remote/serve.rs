@@ -432,12 +432,16 @@ fn expired_code() -> Reply {
     )
 }
 
+fn not_a_pairing_request() -> Reply {
+    Reply::refuse(400, "bad-request", "That isn't a pairing request.")
+}
+
 fn pair_start(state: &State, body: &[u8]) -> Reply {
     let Ok(start) = serde_json::from_slice::<PairStart>(body) else {
-        return Reply::refuse(400, "bad-request", "That isn't a pairing request.");
+        return not_a_pairing_request();
     };
     let Some(message) = unhex(&start.message) else {
-        return Reply::refuse(400, "bad-request", "That isn't a pairing request.");
+        return not_a_pairing_request();
     };
     let mut pairing = lock(&state.pairing);
     let now = Instant::now();
@@ -445,12 +449,13 @@ fn pair_start(state: &State, body: &[u8]) -> Reply {
         return expired_code();
     };
     let Some((secret, answer)) = pairing::server_answer(code, &message) else {
-        return Reply::refuse(400, "bad-request", "That isn't a pairing request.");
+        return not_a_pairing_request();
     };
     let mut id = [0_u8; 16];
     if getrandom::fill(&mut id).is_err() {
         return Reply::refuse(500, "internal", "The server has no secure random source.");
     }
+    let id = hex(&id);
     pairing
         .sessions
         .retain(|session| now.duration_since(session.started) < SESSION_LIFETIME);
@@ -458,19 +463,19 @@ fn pair_start(state: &State, body: &[u8]) -> Reply {
         pairing.sessions.remove(0);
     }
     pairing.sessions.push(Session {
-        id: hex(&id),
+        id: id.clone(),
         secret,
         started: now,
     });
     Reply::json(&PairStarted {
-        session: hex(&id),
+        session: id,
         message: hex(&answer),
     })
 }
 
 fn pair_finish(state: &State, body: &[u8]) -> Reply {
     let Ok(finish) = serde_json::from_slice::<PairFinish>(body) else {
-        return Reply::refuse(400, "bad-request", "That isn't a pairing request.");
+        return not_a_pairing_request();
     };
     let name = finish.device_name.trim();
     if name.is_empty()
