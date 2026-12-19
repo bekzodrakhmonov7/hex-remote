@@ -299,14 +299,14 @@ impl Connection {
     /// this clip's error, worded for the person dictating; nothing is
     /// retried elsewhere and nothing is written down.
     pub(crate) fn transcribe(&self, clip: &[f32]) -> Result<ServerTranscript, String> {
-        if clip.len() > protocol::MAX_CLIP_BYTES / 2 {
+        if clip.len() > protocol::MAX_CLIP_SAMPLES {
             return Err(format!(
                 "The clip is longer than the {} minutes a Remote server takes at once.",
                 protocol::MAX_CLIP_SECONDS / 60
             ));
         }
         let body = Zeroizing::new(protocol::encode_clip(clip));
-        let audio = Duration::from_secs_f64(clip.len() as f64 / 16_000.0);
+        let audio = Duration::from_secs_f64(clip.len() as f64 / protocol::CLIP_SAMPLE_RATE as f64);
         let response = send_as(
             &self.server.address,
             Pin::Fingerprint(&self.server.fingerprint),

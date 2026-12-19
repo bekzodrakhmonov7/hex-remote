@@ -23,7 +23,10 @@ pub(crate) const HEALTH: &str = "/v1/health";
 pub(crate) const TRANSCRIBE: &str = "/v1/transcribe";
 /// The longest clip `hex serve` takes in one request.
 pub(crate) const MAX_CLIP_SECONDS: usize = 15 * 60;
-pub(crate) const MAX_CLIP_BYTES: usize = MAX_CLIP_SECONDS * 16_000 * 2;
+/// A clip's sample rate on the wire, as the engine hears it.
+pub(crate) const CLIP_SAMPLE_RATE: usize = 16_000;
+pub(crate) const MAX_CLIP_SAMPLES: usize = MAX_CLIP_SECONDS * CLIP_SAMPLE_RATE;
+pub(crate) const MAX_CLIP_BYTES: usize = MAX_CLIP_SAMPLES * 2;
 
 /// Which side of a connection runs the older protocol.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
