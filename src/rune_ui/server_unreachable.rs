@@ -146,16 +146,13 @@ fn open_settings(ui: &mut Ui, tx: &mut Tx) {
 
 /// What Use local instead would download: the selected model, unless it is
 /// already here, and in a live window the speech detector when missing.
-pub(super) fn local_download_bytes(ui: &Ui) -> u64 {
+fn local_download_bytes(ui: &Ui) -> u64 {
     let selection = &ui.settings.transcription;
     // A fixture that names no installed models has none, so its size never
     // depends on this computer's models folder.
-    let installed = |model: &crate::transcription::models::ModelDefinition| match (
-        &ui.picker.installed,
-        ui.is_fixture(),
-    ) {
-        (None, true) => false,
-        _ => ui.picker.installed(model, &selection.language),
+    let knows_installed = !ui.is_fixture() || ui.picker.installed.is_some();
+    let installed = |model: &crate::transcription::models::ModelDefinition| {
+        knows_installed && ui.picker.installed(model, &selection.language)
     };
     let model = crate::transcription::models::validate(selection)
         .ok()
