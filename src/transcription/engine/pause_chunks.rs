@@ -26,7 +26,8 @@ use transcribe_cpp::CancelToken;
 use crate::transcription::models::TranscriptionSelection;
 use crate::transcription::pause_segmenter::{FRAME_SAMPLES, PauseSegmenter, SpeechFrames};
 
-use super::{Command, HeldModel, Job, Offline, Source, Transcribed, Worker, held};
+use super::local::{Local, reload_if_parked};
+use super::{Command, HeldModel, Job, Offline, Source, Transcribed, held};
 use crate::transcription::Heard;
 
 /// Most sealed chunks allowed to be queued or running on the engine at once.
@@ -518,8 +519,8 @@ pub(super) fn transcribe_dictation_chunk(
         .map_err(|error| format!("{error:#}"))
 }
 
-impl Worker {
-    pub(super) fn pre_encode_chunk(&mut self, mut chunk: PreEncodeChunk) {
+impl Local {
+    pub(super) fn encode_chunk(&mut self, mut chunk: PreEncodeChunk) {
         let running = &self.running;
         let slot = &mut self.slot;
         let held_state = &self.held;
@@ -532,7 +533,7 @@ impl Worker {
                 chunk,
                 |selection, samples, cancel| {
                     running.enter(cancel);
-                    let Some(model) = super::reload_if_parked(slot, held_state) else {
+                    let Some(model) = reload_if_parked(slot, held_state) else {
                         return Err("the speech model could not be reloaded".into());
                     };
                     let Some(held_model) = held(model, selection) else {

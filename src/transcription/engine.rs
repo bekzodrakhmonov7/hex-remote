@@ -8,7 +8,9 @@
 //! order on one thread, because a live stream holds the model's compute lease.
 
 use std::collections::VecDeque;
+mod backend;
 mod held_model;
+mod local;
 mod model_lease;
 #[cfg(not(target_os = "macos"))]
 mod ocr;
@@ -37,6 +39,8 @@ use std::time::{Duration, Instant};
 use color_eyre::eyre::{Result, eyre};
 use transcribe_cpp::CancelToken;
 
+use backend::{Backend, Handles, Worker};
+use local::Local;
 use slot::{HeldState, ModelSlot};
 use streaming::*;
 
@@ -470,7 +474,7 @@ impl TranscriptionEngine {
     }
 
     /// Starts with no model loaded, remembering `selection` to reload on the
-    /// first command that needs it, as [`Worker::park`] leaves the engine.
+    /// first command that needs it, as [`Local::park`] leaves the engine.
     /// Labs › Free memory when idle uses this so a launch stays unloaded
     /// until the first dictation. Whether it can stream is seeded from the
     /// model's definition, not measured on this device: the first capture
@@ -481,29 +485,38 @@ impl TranscriptionEngine {
         Self::with_slot(ModelSlot::parked(selection))
     }
 
-    /// The engine and its worker thread initialized with `slot`.
+    /// The engine and its worker thread driving the local model in `slot`.
     fn with_slot(slot: ModelSlot) -> Result<Self> {
-        let (commands, receiver) = mpsc::channel();
-        let requests = Arc::new(AtomicU64::new(0));
-        let running = Running::default();
-        let stalled = Arc::new(AtomicBool::new(false));
         let held = Held::new(Mutex::new(slot.snapshot()));
-        let dictating = Arc::new(AtomicBool::new(false));
         // The model the engine adopts speaks for dictation (#1984). A parked
         // engine has no model, so it leaves the last word alone.
         if let Some(model) = slot.model() {
             publish_out_of_memory(model);
         }
-        let worker = Worker {
-            slot,
-            idle_since: Instant::now(),
-            running: running.clone(),
-            stalled: stalled.clone(),
-            requests: requests.clone(),
-            held: held.clone(),
-            dictating: dictating.clone(),
-            chunk_cache: None,
-        };
+        Self::with_backend(held, |handles| Local::new(slot, handles))
+    }
+
+    /// The engine and its worker thread, which hands every command to the
+    /// backend `backend` builds. `held` is what callers read about the
+    /// backend's model between commands.
+    fn with_backend<B: Backend + 'static>(
+        held: Held,
+        backend: impl FnOnce(Handles) -> B,
+    ) -> Result<Self> {
+        let (commands, receiver) = mpsc::channel();
+        let requests = Arc::new(AtomicU64::new(0));
+        let running = Running::default();
+        let stalled = Arc::new(AtomicBool::new(false));
+        let dictating = Arc::new(AtomicBool::new(false));
+        let worker = Worker::new(
+            backend(Handles {
+                running: running.clone(),
+                stalled: stalled.clone(),
+                held: held.clone(),
+            }),
+            requests.clone(),
+            dictating.clone(),
+        );
         let thread = thread::Builder::new()
             .name("transcription-engine".into())
             .spawn(move || worker.run(receiver))?;
@@ -988,49 +1001,6 @@ fn recording() -> bool {
     crate::audio::idle_sleep::held() || dictation_busy()
 }
 
-fn reload_if_parked<'a>(slot: &'a mut ModelSlot, held: &Held) -> Option<&'a mut Model> {
-    if let Some(selection) = slot.reload_target() {
-        let started = Instant::now();
-        match reload(&selection) {
-            Ok(model) => {
-                tracing::info!(
-                    model = ?selection.model,
-                    load_ms = started.elapsed().as_millis(),
-                    "reloaded the speech model"
-                );
-                *slot = ModelSlot::loaded(model);
-            }
-            Err(error) => {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    "could not reload the speech model"
-                );
-                *slot = ModelSlot::ReloadFailed {
-                    selection,
-                    error: error.to_string(),
-                };
-            }
-        }
-        *held.lock().unwrap_or_else(|error| error.into_inner()) = slot.snapshot();
-    }
-    slot.model_mut()
-}
-
-/// The model `selection` loads into, prewarmed, as the engine held it.
-#[cfg(target_os = "macos")]
-fn reload(selection: &crate::transcription::models::TranscriptionSelection) -> Result<Model> {
-    let mut model = Model::default();
-    model.activate(selection)?.prewarm()?;
-    Ok(model)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn reload(selection: &crate::transcription::models::TranscriptionSelection) -> Result<Model> {
-    let model = Model::load(selection)?;
-    publish_out_of_memory(&model);
-    Ok(model)
-}
-
 /// Publishes why the engine's model runs on the CPU (#1984). Only the model
 /// the engine holds speaks for dictation: the local API's own model, model
 /// preparation, and a superseded model swap load beside it and never get
@@ -1090,20 +1060,6 @@ impl Drop for TranscriptionEngine {
     }
 }
 
-struct Worker {
-    /// Explicit lifecycle of the owned model: empty, loaded, parked, or
-    /// reload-failed.
-    slot: ModelSlot,
-    /// When the last command ended.
-    idle_since: Instant,
-    running: Running,
-    stalled: Arc<AtomicBool>,
-    requests: Arc<AtomicU64>,
-    held: Held,
-    dictating: Arc<AtomicBool>,
-    chunk_cache: Option<pause_chunks::ChunkCache>,
-}
-
 /// How a live stream ended inside the worker.
 enum StreamEnd {
     /// A finish for this stream: the final text, or why the stream is unusable.
@@ -1119,449 +1075,6 @@ enum StreamEnd {
     /// Another command arrived first; it is handled after the stream closes.
     Interrupted(Command),
     Disconnected,
-}
-
-impl Worker {
-    fn run(mut self, commands: Receiver<Command>) {
-        // Commands received while a stream was open, handled before new ones.
-        let mut next = VecDeque::new();
-        loop {
-            let Some(command) = next.pop_front().or_else(|| self.wait(&commands)) else {
-                return;
-            };
-            match command {
-                Command::Begin {
-                    stream,
-                    cancel,
-                    partials,
-                    head_ignored,
-                    screen_terms,
-                } => {
-                    self.chunk_cache = None;
-                    self.dictating.store(true, Ordering::Release);
-                    crate::dictation::vocabulary::for_dictation(|| {
-                        crate::dictation::vocabulary::for_capture(&screen_terms, || {
-                            self.stream(
-                                stream,
-                                &cancel,
-                                partials.as_ref(),
-                                head_ignored,
-                                &commands,
-                                &mut next,
-                            );
-                        });
-                    });
-                    self.dictating.store(false, Ordering::Release);
-                }
-                Command::BeginYielding {
-                    stream,
-                    cancel,
-                    yielding,
-                } => {
-                    // Anything already waiting comes first. Dropping `yielding`
-                    // on any exit closes the stream's open flag.
-                    if next.is_empty() {
-                        self.yielding_stream(stream, &cancel, yielding, &commands, &mut next);
-                    }
-                }
-                Command::FinishYielding { reply, .. } => {
-                    let _ = reply.send(Err(PREEMPTED.into()));
-                }
-                // The stream already ended, so its finalize cannot see a
-                // later head. It is dropped.
-                Command::IgnoreHead { .. } => {}
-                Command::PreEncodeChunk(chunk) => {
-                    self.dictating.store(true, Ordering::Release);
-                    crate::dictation::vocabulary::for_dictation(|| {
-                        self.pre_encode_chunk(chunk);
-                    });
-                    self.dictating.store(false, Ordering::Release);
-                }
-                Command::CancelChunks { session } => {
-                    if self
-                        .chunk_cache
-                        .as_ref()
-                        .is_some_and(|cache| cache.matches(session))
-                    {
-                        self.chunk_cache = None;
-                    }
-                }
-                Command::Finish {
-                    stream,
-                    pause_chunks,
-                    clip,
-                    offline,
-                    job,
-                    punctuates_downstream: _,
-                } => {
-                    let source = match stream {
-                        // The stream was already closed: its begin failed or
-                        // another command interrupted it.
-                        Some(_) => Source::Fallback("the live stream was not available".into()),
-                        None => Source::Offline,
-                    };
-                    self.dictating.store(true, Ordering::Release);
-                    crate::dictation::vocabulary::for_dictation(|| {
-                        if let Some(finish) = pause_chunks {
-                            self.run_chunked_finish(finish, clip, offline, job);
-                        } else {
-                            self.chunk_cache = None;
-                            self.run_offline(clip, offline, source, job);
-                        }
-                    });
-                    self.dictating.store(false, Ordering::Release);
-                }
-                Command::Foreground { clip, offline, job } => {
-                    self.run_offline(clip, offline, Source::Offline, job);
-                }
-                #[cfg(target_os = "macos")]
-                Command::Run(work) => {
-                    self.chunk_cache = None;
-                    if let Some(model) = self.slot.model_mut() {
-                        work(model);
-                    } else {
-                        // Switching from a parked or failed-reload slot runs
-                        // on a fresh warm transcriber so a broken parked model
-                        // cannot block a switch; if activation fails, the
-                        // previous slot stays intact.
-                        let mut model = Model::default();
-                        work(&mut model);
-                        if model.active().is_some() {
-                            self.slot = ModelSlot::loaded(model);
-                        }
-                    }
-                }
-                Command::Prewarm => {
-                    if let Some(model) = self.slot.model_mut()
-                        && let Err(error) = model.prewarm()
-                    {
-                        tracing::warn!(
-                            error = format!("{error:#}"),
-                            "could not prewarm the idle speech model"
-                        );
-                    }
-                }
-                #[cfg(not(target_os = "macos"))]
-                Command::Run(work) => {
-                    self.chunk_cache = None;
-                    if let Some(model) = self.model() {
-                        work(model);
-                    }
-                }
-                Command::Reload { selection, reply } => {
-                    self.chunk_cache = None;
-                    tracing::info!(model = ?selection.model, "replacing the speech model in place");
-                    // Drop the running model first so its GPU memory is free
-                    // before loading the replacement.
-                    self.slot = ModelSlot::parked(selection);
-                    let result = match self.model() {
-                        Some(_) => Ok(()),
-                        None => Err(self
-                            .slot
-                            .reload_error()
-                            .unwrap_or("the speech model could not be reloaded")
-                            .to_string()),
-                    };
-                    let _ = reply.send(result);
-                }
-                Command::Background { generation, work } => {
-                    let current = self.requests.load(Ordering::Acquire) == generation;
-                    work(if current { self.model() } else { None });
-                }
-                Command::Shutdown => return,
-                // Stale input for a stream that already ended.
-                Command::Feed { .. } | Command::Cancel { .. } => {}
-            }
-            // Any command may load or switch the model. A parked engine has
-            // no model, so it leaves the last word alone.
-            if let Some(model) = self.slot.model() {
-                publish_out_of_memory(model);
-            }
-            // Only when the engine is quiet: a queued Begin, deferred work,
-            // or a recording must never wait behind the probe.
-            if next.is_empty() && !recording() {
-                self.refresh_stream();
-            }
-            self.publish_slot();
-            self.idle_since = Instant::now();
-        }
-    }
-
-    /// The next command. With Labs › Free memory when idle on, it unloads
-    /// the model once nothing has used it for the chosen time and nothing
-    /// records (a dictation or a meeting); between commands no request runs.
-    fn wait(&mut self, commands: &Receiver<Command>) -> Option<Command> {
-        loop {
-            let Some(after) = crate::labs::unload_idle() else {
-                // Settings may turn it on meanwhile.
-                match commands.recv_timeout(IDLE_RECHECK) {
-                    Ok(command) => return Some(command),
-                    Err(RecvTimeoutError::Timeout) => {
-                        // An idle tick, so a toggle change while nothing
-                        // records reaches the model before a capture opens.
-                        if !recording() {
-                            self.refresh_stream();
-                        }
-                        continue;
-                    }
-                    Err(RecvTimeoutError::Disconnected) => return None,
-                }
-            };
-            let idle = self.idle_since.elapsed();
-            let wait = after
-                .saturating_sub(idle)
-                .clamp(Duration::from_millis(1), IDLE_RECHECK);
-            match commands.recv_timeout(wait) {
-                Ok(command) => return Some(command),
-                Err(RecvTimeoutError::Disconnected) => return None,
-                Err(RecvTimeoutError::Timeout) => {
-                    if !recording() {
-                        self.refresh_stream();
-                        if self.idle_since.elapsed() >= after {
-                            self.park();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// Unloads a loaded GGUF model, freeing its memory, and keeps its
-    /// selection to reload. Apple Speech stays: it holds no model of Hex's.
-    fn park(&mut self) {
-        let Some(selection) = self.slot.park() else {
-            return;
-        };
-        tracing::info!(model = ?selection.model, "unloaded the idle speech model");
-        // The device goes with the model: `hex status` must not keep naming it.
-        self.publish_slot();
-    }
-
-    /// Adopts a changed Labs › Faster live text or env geometry while
-    /// nothing records. A loaded model re-probes; an unloaded one takes the
-    /// change when it next loads, and one the gated probe never cleared
-    /// stays off.
-    fn refresh_stream(&mut self) {
-        if let Some(model) = self.slot.model_mut() {
-            model.refresh_stream();
-        }
-    }
-
-    /// The model, reloading an unloaded or previously failed one first. Audio
-    /// sent meanwhile waits in the queue, so nothing recorded is lost.
-    fn model(&mut self) -> Option<&mut Model> {
-        reload_if_parked(&mut self.slot, &self.held)
-    }
-
-    /// Publishes the current model slot's selection, device, and streaming
-    /// capability atomically.
-    fn publish_slot(&self) {
-        *self.held.lock().unwrap_or_else(|error| error.into_inner()) = self.slot.snapshot();
-    }
-
-    fn run_offline(&mut self, clip: Vec<f32>, offline: Offline, source: Source, job: Job) {
-        if job.cancel.is_cancelled() {
-            // Its waiter already gave up on it.
-            job.finish(Err("transcription was abandoned".into()));
-            return;
-        }
-        let started = Instant::now();
-        self.start(&job);
-        self.offline(clip, offline, source, started, job);
-    }
-
-    /// Starts a job's clock. The engine is evidently moving again.
-    fn start(&self, job: &Job) {
-        self.stalled.store(false, Ordering::Release);
-        job.start();
-    }
-
-    /// Drives one live stream until it finishes, is cancelled, or another
-    /// command interrupts it. Commands still to be handled, in order, are
-    /// pushed onto `next`.
-    fn stream(
-        &mut self,
-        id: u64,
-        cancel: &CancelToken,
-        partials: Option<&Partials>,
-        head_ignored: usize,
-        commands: &Receiver<Command>,
-        next: &mut VecDeque<Command>,
-    ) {
-        let options = self
-            .model()
-            .and_then(|model| model.stream_options().cloned());
-        let Some(options) = options else {
-            let loaded = self.slot.model().is_some();
-            let model_streams = self.slot.model().and_then(|model| {
-                let selection = model.gguf_selection()?;
-                Some(slot::streams_somewhere(model, selection))
-            });
-            match loaded {
-                true => tracing::info!(
-                    stream = id,
-                    live_text = partials.is_some(),
-                    model_streams,
-                    "a live stream was requested but this model can't stream on its device; transcribing the whole clip"
-                ),
-                false => tracing::info!(
-                    stream = id,
-                    live_text = partials.is_some(),
-                    "a live stream was requested but no speech model is loaded; transcribing the whole clip"
-                ),
-            }
-            return;
-        };
-        self.running.enter(cancel);
-        let begun = Instant::now();
-        let mut stats = FeedStats::default();
-        let stalled = &self.stalled;
-        let Some(model) = self.slot.model_mut() else {
-            return;
-        };
-        let trailing_silence = stream_trailing_silence(model);
-        let closing_mark = stream_requires_closing_mark(model);
-        let opening_slack = stream_opening_slack(model);
-        let ended = model.with_stream(&options, cancel, |stream| {
-            let mut capped = PauseCap::new(stream, trailing_silence)
-                .ignoring_head(head_ignored)
-                .opening_slack(opening_slack);
-            let ended = drive_stream(
-                id,
-                &mut capped,
-                commands,
-                stalled,
-                partials,
-                next,
-                &mut stats,
-            );
-            stats.pauses_dropped_ms = capped.dropped / 16;
-            ended
-        });
-        let FeedStats {
-            feed_ms,
-            feeds,
-            partials: changes,
-            pauses_dropped_ms,
-        } = stats;
-        match ended {
-            Ok(StreamEnd::Finished {
-                result,
-                clip,
-                offline,
-                job,
-                started,
-                punctuates_downstream,
-            }) => {
-                tracing::info!(
-                    audio_ms = clip.len() / 16,
-                    stream_ms = begun.elapsed().as_millis(),
-                    feeds,
-                    feed_ms,
-                    partials = changes,
-                    pauses_dropped_ms,
-                    finish_ms = started.elapsed().as_millis(),
-                    "finished live stream"
-                );
-                let result = result
-                    .and_then(|text| check_closing_mark(text, closing_mark, punctuates_downstream));
-                match result {
-                    Ok(text) => job.finish(Ok(Transcribed {
-                        model: model_id(model),
-                        text,
-                        language: None,
-                        ocr_prompt: None,
-                        source: Source::Stream,
-                        finish_ms: started.elapsed().as_millis() as u64,
-                    })),
-                    Err(_) if job.cancel.is_cancelled() => {
-                        job.finish(Err("transcription was abandoned".into()));
-                    }
-                    Err(reason) => {
-                        tracing::warn!(%reason, "live stream unusable; transcribing the full clip");
-                        self.offline(clip, offline, Source::Fallback(reason), started, job);
-                    }
-                }
-            }
-            Ok(StreamEnd::Cancelled) | Ok(StreamEnd::Disconnected) => {}
-            Ok(StreamEnd::Interrupted(command)) => {
-                // The capture goes on without its stream (a model switch):
-                // its text stops, so the plate hides.
-                if let Some(partials) = partials {
-                    partials.publish(Partial::default());
-                }
-                next.push_back(command);
-            }
-            Err(error) => tracing::warn!(%error, "could not begin a live stream"),
-        }
-    }
-
-    /// Drives one yielding stream until it finishes, is cancelled, or any
-    /// command that is not its own, background, or foreground work arrives;
-    /// that command is handled next.
-    fn yielding_stream(
-        &mut self,
-        id: u64,
-        cancel: &CancelToken,
-        yielding: Yielding,
-        commands: &Receiver<Command>,
-        next: &mut VecDeque<Command>,
-    ) {
-        if cancel.is_cancelled() {
-            return;
-        }
-        let options = self
-            .model()
-            .and_then(|model| model.stream_options().cloned());
-        let Some(options) = options else {
-            return;
-        };
-        self.running.enter(cancel);
-        let Some(model) = self.slot.model_mut() else {
-            return;
-        };
-        let ended = model.with_stream(&options, cancel, |stream| {
-            drive_yielding(id, stream, commands, yielding, next)
-        });
-        match ended {
-            Ok(Some(command)) => next.push_back(command),
-            Ok(None) => {}
-            Err(error) => tracing::warn!(%error, "could not begin a yielding stream"),
-        }
-    }
-
-    fn offline(
-        &mut self,
-        clip: Vec<f32>,
-        offline: Offline,
-        source: Source,
-        started: Instant,
-        job: Job,
-    ) {
-        self.running.enter(&job.cancel);
-        let Some(model) = self.model() else {
-            let reason = match self.slot.reload_error() {
-                Some(error) => format!("the speech model could not be reloaded: {error}"),
-                None => "the speech model could not be reloaded".into(),
-            };
-            job.finish(Err(reason));
-            return;
-        };
-        let result = crate::transcription::gguf_session::with_job_cancel(&job.cancel, || {
-            offline(model, clip)
-        })
-        .map(|heard| Transcribed {
-            model: model_id(model),
-            text: heard.text.trim().to_string(),
-            language: heard.language,
-            ocr_prompt: heard.ocr_prompt,
-            source,
-            finish_ms: started.elapsed().as_millis() as u64,
-        });
-        // An offline run may switch the model (macOS activates a selection).
-        self.publish_slot();
-        job.finish(result);
-    }
 }
 
 #[cfg(test)]
