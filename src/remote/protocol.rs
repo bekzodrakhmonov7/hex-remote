@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bump on any change a device or server of the previous version would
 /// misread.
-pub(crate) const PROTOCOL_VERSION: u32 = 1;
+pub(crate) const PROTOCOL_VERSION: u32 = 2;
 pub(crate) const PROTOCOL_HEADER: &str = "Hex-Protocol";
 /// `Authorization: Hex <device id>.<device key>`.
 pub(crate) const AUTHORIZATION_SCHEME: &str = "Hex";
@@ -21,6 +21,12 @@ pub(crate) const HEALTH: &str = "/v1/health";
 /// A whole dictation clip in, its text out. The body is the clip's 16 kHz
 /// mono samples as little-endian 16-bit PCM ([`encode_clip`]).
 pub(crate) const TRANSCRIBE: &str = "/v1/transcribe";
+/// The server's Models and the Server-wide model ([`ServerModels`]); a
+/// device asks again while a change is under way to follow its progress.
+pub(crate) const MODELS: &str = "/v1/models";
+/// Makes the server download and switch to a Model ([`ChooseModel`]). It
+/// answers once the change has started; [`MODELS`] reports how it goes.
+pub(crate) const CHOOSE_MODEL: &str = "/v1/models/choose";
 /// The longest clip `hex serve` takes in one request.
 pub(crate) const MAX_CLIP_SECONDS: usize = 15 * 60;
 /// A clip's sample rate on the wire, as the engine hears it.
@@ -128,6 +134,85 @@ pub(crate) struct Transcript {
     /// The Server-wide model that heard it, by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) model: Option<String>,
+}
+
+/// What [`MODELS`] answers: the Models a Paired device may choose, the
+/// Server-wide model, and its change under way.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ServerModels {
+    /// What the server calls itself.
+    pub(crate) name: String,
+    /// How many Paired devices share the Server-wide model.
+    pub(crate) devices: usize,
+    /// The Server-wide model, by id, once one is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) selected: Option<String>,
+    /// The Server-wide model's language.
+    pub(crate) language: String,
+    pub(crate) models: Vec<ServerModel>,
+    /// The change of Server-wide model under way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) preparing: Option<Preparing>,
+    /// Why the last change failed, until the next one starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) error: Option<String>,
+}
+
+impl ServerModels {
+    /// The Server-wide model's entry.
+    pub(crate) fn selected_model(&self) -> Option<&ServerModel> {
+        let selected = self.selected.as_deref()?;
+        self.models.iter().find(|model| model.id == selected)
+    }
+}
+
+/// One Model as the server lists it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ServerModel {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    /// The download's size, when the model downloads at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bytes: Option<u64>,
+    /// Whether its file is already on the server.
+    pub(crate) installed: bool,
+}
+
+/// The server's step in a change of Server-wide model.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Stage {
+    Downloading,
+    Verifying,
+    Loading,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Preparing {
+    pub(crate) model: String,
+    pub(crate) stage: Stage,
+    pub(crate) downloaded_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) total_bytes: Option<u64>,
+}
+
+impl Preparing {
+    /// How far the download is, from 0 to 1, when its size is known.
+    pub(crate) fn fraction(&self) -> Option<f32> {
+        let total = self.total_bytes.filter(|total| *total > 0)?;
+        Some((self.downloaded_bytes as f64 / total as f64).clamp(0.0, 1.0) as f32)
+    }
+}
+
+/// What [`CHOOSE_MODEL`] carries: a Model id from [`ServerModels`]. The
+/// server keeps its language when the model speaks it.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChooseModel {
+    pub(crate) model: String,
 }
 
 /// A clip as [`TRANSCRIBE`] carries it: 16-bit PCM, half the bytes of the

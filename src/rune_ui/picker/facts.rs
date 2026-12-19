@@ -281,7 +281,7 @@ pub(super) fn tnum(style: TextStyle) -> TextStyle {
     style.features("'tnum' 1")
 }
 
-pub(super) fn in_use(p: Paint) -> El {
+pub(in crate::rune_ui) fn in_use(p: Paint) -> El {
     row()
         .key("in-use")
         .h(28.0)

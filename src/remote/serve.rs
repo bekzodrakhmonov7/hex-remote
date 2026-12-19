@@ -17,11 +17,13 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde::Serialize;
 
 use super::pairing::{self, Code, Role, Secret};
+use super::protocol::ChooseModel;
 use super::protocol::{
     self, AUTHORIZATION_SCHEME, Health, PROTOCOL_HEADER, PairFinish, PairFinished, PairStart,
     PairStarted, Refusal, Transcript, hex, unhex,
 };
 use super::server_files::{Devices, Identity};
+use super::server_models::{Catalog, Models, Unchosen};
 use crate::transcription::engine::TranscriptionEngine;
 
 /// How long a printed pairing code works.
@@ -50,6 +52,8 @@ pub(crate) struct ServeConfig {
     pub(crate) code_lifetime: Duration,
     /// [`protocol::PROTOCOL_VERSION`] except in tests of a mismatch.
     pub(crate) protocol: u32,
+    /// Where the Models a device may choose come from and download to.
+    pub(crate) catalog: Arc<dyn Catalog>,
 }
 
 /// A running `hex serve`. Dropping it stops listening.
@@ -71,10 +75,11 @@ struct State {
     devices: Mutex<Devices>,
     pairing: Mutex<Pairing>,
     engine: Arc<TranscriptionEngine>,
-    /// The Server-wide model the engine started with: a clip still asks for
-    /// it after a failed load leaves the engine holding none, so the engine
-    /// retries the load rather than the server refusing until a restart.
-    served: Option<crate::transcription::models::TranscriptionSelection>,
+    /// The Server-wide model and its change under way: a clip still asks
+    /// for it after a failed load leaves the engine holding none, so the
+    /// engine retries the load rather than the server refusing until a
+    /// restart.
+    models: Models,
 }
 
 struct Pairing {
@@ -126,7 +131,7 @@ impl Server {
                 }),
                 sessions: Vec::new(),
             }),
-            served: engine.held_selection(),
+            models: Models::new(config.catalog, engine.clone()),
             engine: engine.clone(),
         });
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -446,6 +451,8 @@ fn route(state: &State, request: &Request) -> Reply {
                 .map(|selection| selection.model.as_str().to_owned()),
         }),
         ("POST", protocol::TRANSCRIBE) => transcribe(state, &request.body),
+        ("GET", protocol::MODELS) => models(state),
+        ("POST", protocol::CHOOSE_MODEL) => choose_model(state, &request.body),
         _ => Reply::refuse(404, "not-found", "No such request."),
     }
 }
@@ -459,7 +466,7 @@ fn transcribe(state: &State, body: &[u8]) -> Reply {
     let Some(selection) = state
         .engine
         .held_selection()
-        .or_else(|| state.served.clone())
+        .or_else(|| state.models.served())
     else {
         return Reply::refuse(
             503,
@@ -505,6 +512,27 @@ fn transcribe(state: &State, body: &[u8]) -> Reply {
                 &format!("The Remote server couldn't transcribe the clip: {reason}"),
             )
         }
+    }
+}
+
+/// The Models, the Server-wide model, and how many Paired devices share it.
+fn models(state: &State) -> Reply {
+    let devices = lock(&state.devices).list().len();
+    Reply::json(&state.models.list(&state.name, devices))
+}
+
+/// Starts changing the Server-wide model for every Paired device.
+fn choose_model(state: &State, body: &[u8]) -> Reply {
+    let Ok(choice) = serde_json::from_slice::<ChooseModel>(body) else {
+        return Reply::refuse(400, "bad-request", "That isn't a model choice.");
+    };
+    match state.models.choose(&choice.model) {
+        Ok(()) => models(state),
+        Err(Unchosen::UnknownModel) => Reply::refuse(
+            404,
+            "unknown-model",
+            "The Remote server doesn't offer that model.",
+        ),
     }
 }
 

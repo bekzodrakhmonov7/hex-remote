@@ -41,6 +41,7 @@ pub(crate) fn serve(listen: SocketAddr, name: Option<String>) -> Result<()> {
             dir: super::server_files::default_dir()?,
             code_lifetime: CODE_LIFETIME,
             protocol: PROTOCOL_VERSION,
+            catalog: std::sync::Arc::new(super::server_models::Disk),
         },
         engine,
     )?;

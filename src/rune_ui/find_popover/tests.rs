@@ -53,6 +53,8 @@ fn not_a_setting(key: &str) -> bool {
         || numbered("input-source")
         || (key.starts_with("agent-") && !key.starts_with("agent-prompt"))
         || matches!(key, "opencode-unavailable" | "scrawl-running-row")
+        // The Remote server's Models are choices in its picker, not settings.
+        || key.starts_with("server-model-")
 }
 
 /// The heading of the section a row at `path` sits in, if any.

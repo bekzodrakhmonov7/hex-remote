@@ -11,6 +11,17 @@ pub(crate) type Answer = Box<dyn Fn(Vec<f32>) -> std::result::Result<String, Str
 struct Fake {
     model: crate::transcription::models::TranscriptionModelId,
     answer: Answer,
+    held: Held,
+}
+
+/// What the fake reports holding: `selection`, loaded and not streaming.
+fn loaded(selection: crate::transcription::models::TranscriptionSelection) -> HeldState {
+    HeldState::Loaded {
+        selection: Some(selection),
+        backend: None,
+        streams: false,
+        model_streams: false,
+    }
 }
 
 impl Fake {
@@ -73,11 +84,14 @@ impl Backend for Fake {
 
     fn prewarm(&mut self) {}
 
+    /// Switches at once: nothing loads, only what it reports changes.
     fn reload(
         &mut self,
-        _: crate::transcription::models::TranscriptionSelection,
+        selection: crate::transcription::models::TranscriptionSelection,
     ) -> std::result::Result<(), String> {
-        Err("a fake engine holds no model".into())
+        self.model = selection.model;
+        *self.held.lock().unwrap_or_else(|error| error.into_inner()) = loaded(selection);
+        Ok(())
     }
 
     fn background(&mut self, _: bool, work: Background) {
@@ -91,18 +105,18 @@ impl Backend for Fake {
 
 impl TranscriptionEngine {
     /// A running engine that reports holding `selection` and answers every
-    /// clip with `answer`.
+    /// clip with `answer`; a reload switches what it reports holding.
     pub(crate) fn fake(
         selection: crate::transcription::models::TranscriptionSelection,
         answer: Answer,
     ) -> Self {
         let model = selection.model;
-        let held = Held::new(Mutex::new(HeldState::Loaded {
-            selection: Some(selection),
-            backend: None,
-            streams: false,
-            model_streams: false,
-        }));
-        Self::with_backend(held, |_| Fake { model, answer }).expect("the fake engine's thread")
+        let held = Held::new(Mutex::new(loaded(selection)));
+        Self::with_backend(held, |handles| Fake {
+            model,
+            answer,
+            held: handles.held,
+        })
+        .expect("the fake engine's thread")
     }
 }

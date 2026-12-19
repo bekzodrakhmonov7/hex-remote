@@ -10,10 +10,13 @@ mod client;
 #[cfg(test)]
 mod dictation_tests;
 pub(crate) mod link;
+#[cfg(test)]
+mod model_tests;
 mod pairing;
 mod protocol;
 mod serve;
 mod server_files;
+pub(crate) mod server_models;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -24,6 +27,7 @@ use color_eyre::eyre::{Result, eyre};
 use crate::app_settings::{RemoteServer, TranscriptionMode};
 use crate::transcription::engine::TranscriptionEngine;
 pub(crate) use client::{Connection, unreachable_failure};
+pub(crate) use protocol::{Preparing, ServerModel, ServerModels, Stage};
 
 /// The engine a listener transcribes on in Remote mode, whose every clip the
 /// paired Remote server (`server`) transcribes; `None` in Local mode, where
@@ -38,7 +42,7 @@ pub(crate) fn device_engine(
 }
 
 /// The paired server and this device's key for it.
-fn connection(server: Option<&RemoteServer>) -> Result<Connection> {
+pub(crate) fn connection(server: Option<&RemoteServer>) -> Result<Connection> {
     let server = server
         .cloned()
         .ok_or_else(|| eyre!("No Remote server is paired. Pair one with `hex remote pair`."))?;

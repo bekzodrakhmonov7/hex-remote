@@ -107,6 +107,7 @@ pub(crate) mod screenshot_history;
 pub(crate) mod screenshot_pin;
 #[cfg(hex_capture)]
 pub(crate) mod screenshot_thumbnail;
+mod server_models;
 mod server_unreachable;
 mod settings;
 mod shortcut_mode;
@@ -591,6 +592,7 @@ pub(crate) struct Ui {
     explainer: explainer::Explainer,
     sound_sets: sound_sets::SoundSets,
     server_prompt: server_unreachable::Prompt,
+    server_models: server_models::ServerPicker,
     /// Meetings › Settings' Calls sheet and the calls Hex has seen.
     calls: calls::Calls,
     /// Meetings › Computer audio's app and output lists (Labs).
@@ -748,6 +750,7 @@ impl Ui {
             explainer: explainer::Explainer::default(),
             sound_sets: sound_sets::SoundSets::default(),
             server_prompt: server_unreachable::Prompt::default(),
+            server_models: server_models::ServerPicker::default(),
             calls: calls::Calls::default(),
             meeting_audio: meetings::audio_source::Listing::default(),
             #[cfg(hex_capture)]
@@ -1154,7 +1157,10 @@ impl Ui {
             Modal::SoundSets => sound_sets::on_close(self),
             Modal::Vocabulary => vocabulary::on_close(self),
             Modal::Calls => calls::on_close(self),
-            Modal::HistoryStats | Modal::AgentSetup | Modal::ServerUnreachable => {}
+            Modal::HistoryStats
+            | Modal::AgentSetup
+            | Modal::ServerUnreachable
+            | Modal::ServerModels => {}
             #[cfg(hex_capture)]
             Modal::RoutingRules => scrawl::routing_rules::on_close(self),
         }
@@ -1499,6 +1505,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= agent_card::poll(ui, clock, tx);
     changed |= calls::poll(ui, clock, on_screen);
     changed |= server_unreachable::poll(ui);
+    changed |= server_models::poll(ui);
     #[cfg(hex_capture)]
     {
         changed |= scrawl::routing_rules::poll(ui, clock, on_screen);

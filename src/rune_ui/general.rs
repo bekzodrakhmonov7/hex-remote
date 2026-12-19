@@ -150,6 +150,9 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     rows.push(language_row(ui, p, layer).into());
     rows.extend(chinese::rows(ui, p, layer));
     rows.extend(my_languages::rows(ui, p, layer));
+    if super::server_models::remote(ui) {
+        return super::server_models::with_general_row(ui, p, rows);
+    }
     let picker_button = value_button(
         p,
         "transcription-control",
@@ -240,11 +243,8 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
 /// Hex can't listen yet. Fixtures that name no installed models say nothing,
 /// so their rows never depend on this machine's models.
 pub(super) fn missing_model(ui: &Ui) -> Option<crate::desktop::onboarding::ModelProgress> {
-    // In Remote mode the server transcribes: this device needs no model and
-    // offers no download of one.
-    if (!ui.live() && ui.picker.installed.is_none())
-        || ui.settings.transcription_mode == crate::app_settings::TranscriptionMode::Remote
-    {
+    // In Remote mode the server transcribes: this device needs no model.
+    if (!ui.live() && ui.picker.installed.is_none()) || super::server_models::remote(ui) {
         return None;
     }
     // A saved import that is missing or changed: Hex listens with a

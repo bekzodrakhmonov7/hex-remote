@@ -21,6 +21,8 @@ pub(crate) enum Modal {
     /// Remote mode's paired server doesn't answer: from the dictation
     /// shortcut, Retry, Open settings, or Use local instead.
     ServerUnreachable,
+    /// Remote mode's speech model: the paired server's Models.
+    ServerModels,
 }
 
 /// The open modal sheet's scrim and panel, onto the window's `layer`.
@@ -38,6 +40,7 @@ pub(super) fn modal_layers(ui: &Ui, p: Paint, cx: &mut Cx<Ui>, layer: &mut Vec<E
         #[cfg(hex_capture)]
         Some(Modal::RoutingRules) => layer.extend(super::scrawl::routing_rules::modal(ui, p)),
         Some(Modal::ServerUnreachable) => layer.extend(super::server_unreachable::modal(ui, p)),
+        Some(Modal::ServerModels) => layer.extend(super::server_models::modal(ui, p)),
         None => {}
     }
 }

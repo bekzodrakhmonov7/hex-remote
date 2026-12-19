@@ -12,6 +12,7 @@
 
 mod compare;
 mod facts;
+pub(super) use facts::in_use;
 mod list;
 
 use rune::{El, col, row, text};
@@ -148,7 +149,11 @@ impl Picker {
     }
 }
 
+/// Opens the picker; in Remote mode, the server's ([`super::server_models`]).
 pub(super) fn open(ui: &mut Ui) {
+    if super::server_models::remote(ui) {
+        return super::server_models::open(ui);
+    }
     ui.open_modal(Modal::Picker);
     ui.picker.clear_deletion();
     // Models already on this computer: headers only, on a worker.

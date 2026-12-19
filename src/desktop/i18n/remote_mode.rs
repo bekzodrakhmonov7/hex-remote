@@ -1,6 +1,6 @@
 //! Transcription mode's Remote strings: the listener status with no Remote
-//! server paired, and Server unreachable (its status, tray, HUD notice, and
-//! the prompt the dictation shortcut opens).
+//! server paired, Server unreachable (its status, tray, HUD notice, and the
+//! prompt the dictation shortcut opens), and the server's Models.
 //!
 //! Not yet reviewed by native speakers, like their neighbouring tables.
 
@@ -21,6 +21,12 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Your retried dictation is on the clipboard.", ["Ponowione dyktowanie jest w schowku.", "重试的听写已在剪贴板中。", "再試行した音声入力はクリップボードにあります。", "Dein erneut gesendetes Diktat ist in der Zwischenablage.", "Tu dictado reintentado está en el portapapeles.", "Повторене диктування в буфері обміну."]),
     ("Press {} to retry or use local instead", ["Naciśnij {}, aby ponowić lub użyć lokalnie", "按 {} 重试或改用本机", "{} を押して再試行するか、このデバイスで処理します", "Drücke {}, um es erneut zu versuchen oder lokal zu verwenden", "Pulsa {} para reintentar o usar en local", "Натисніть {}, щоб повторити або використати локально"]),
     ("Server unreachable. Your dictation is held in memory for Retry.", ["Serwer nieosiągalny. Dyktowanie jest przechowywane w pamięci do ponownej próby.", "无法连接服务器。你的听写暂存在内存中，等待重试。", "サーバーに接続できません。音声入力は再試行のためメモリに保持されています。", "Server nicht erreichbar. Dein Diktat wird für einen erneuten Versuch im Arbeitsspeicher gehalten.", "Servidor inaccesible. Tu dictado se guarda en memoria para reintentarlo.", "Сервер недоступний. Диктування зберігається в пам'яті для повторної спроби."]),
+    ("On {}", ["Na {}", "在 {} 上", "{} 上", "Auf {}", "En {}", "На {}"]),
+    ("Used by 1 device", ["Używany przez 1 urządzenie", "1 台设备在用", "1 台のデバイスで使用中", "Von 1 Gerät verwendet", "Lo usa 1 dispositivo", "Використовує 1 пристрій"]),
+    ("Used by {} devices", ["Używany przez urządzenia: {}", "{} 台设备在用", "{} 台のデバイスで使用中", "Von {} Geräten verwendet", "Lo usan {} dispositivos", "Пристроїв, що використовують: {}"]),
+    ("Models on {}", ["Modele na {}", "{} 上的模型", "{} のモデル", "Modelle auf {}", "Modelos en {}", "Моделі на {}"]),
+    ("Couldn't load the server's models", ["Nie udało się wczytać modeli serwera", "无法加载服务器的模型", "サーバーのモデルを読み込めませんでした", "Die Modelle des Servers konnten nicht geladen werden", "No se pudieron cargar los modelos del servidor", "Не вдалося завантажити моделі сервера"]),
+    ("Changing the model changes it for every device that uses this server.", ["Zmiana modelu zmienia go na każdym urządzeniu korzystającym z tego serwera.", "更改模型会同时更改使用此服务器的所有设备的模型。", "モデルを変更すると、このサーバーを使うすべてのデバイスで変更されます。", "Wenn du das Modell änderst, ändert es sich für jedes Gerät, das diesen Server nutzt.", "Cambiar el modelo lo cambia en todos los dispositivos que usan este servidor.", "Зміна моделі змінює її для кожного пристрою, що використовує цей сервер."]),
 ];
 
 #[rustfmt::skip]
@@ -39,6 +45,12 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
     ("Still unreachable. Check the server and try again.", "Toujours injoignable. Vérifiez le serveur et réessayez."),
     ("Your retried dictation is on the clipboard.", "Votre dictée renvoyée est dans le presse-papiers."),
     ("Server unreachable. Your dictation is held in memory for Retry.", "Serveur injoignable. Votre dictée est gardée en mémoire pour Réessayer."),
+    ("On {}", "Sur {}"),
+    ("Used by 1 device", "Utilisé par 1 appareil"),
+    ("Used by {} devices", "Utilisé par {} appareils"),
+    ("Models on {}", "Modèles sur {}"),
+    ("Couldn't load the server's models", "Impossible de charger les modèles du serveur"),
+    ("Changing the model changes it for every device that uses this server.", "Changer de modèle le change pour chaque appareil qui utilise ce serveur."),
 ];
 
 #[rustfmt::skip]
@@ -57,6 +69,12 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
     ("Still unreachable. Check the server and try again.", "Ainda inacessível. Verifique o servidor e tente novamente."),
     ("Your retried dictation is on the clipboard.", "Seu ditado reenviado está na área de transferência."),
     ("Server unreachable. Your dictation is held in memory for Retry.", "Servidor inacessível. Seu ditado fica na memória para tentar novamente."),
+    ("On {}", "Em {}"),
+    ("Used by 1 device", "Usado por 1 dispositivo"),
+    ("Used by {} devices", "Usado por {} dispositivos"),
+    ("Models on {}", "Modelos em {}"),
+    ("Couldn't load the server's models", "Não foi possível carregar os modelos do servidor"),
+    ("Changing the model changes it for every device that uses this server.", "Trocar o modelo troca-o em todos os dispositivos que usam este servidor."),
 ];
 
 #[rustfmt::skip]
@@ -75,6 +93,12 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
     ("Still unreachable. Check the server and try again.", "Всё ещё недоступен. Проверьте сервер и попробуйте снова."),
     ("Your retried dictation is on the clipboard.", "Повторённая диктовка в буфере обмена."),
     ("Server unreachable. Your dictation is held in memory for Retry.", "Сервер недоступен. Диктовка хранится в памяти для повторной попытки."),
+    ("On {}", "На {}"),
+    ("Used by 1 device", "Использует 1 устройство"),
+    ("Used by {} devices", "Устройств, использующих модель: {}"),
+    ("Models on {}", "Модели на {}"),
+    ("Couldn't load the server's models", "Не удалось загрузить модели сервера"),
+    ("Changing the model changes it for every device that uses this server.", "Смена модели меняет её для каждого устройства, использующего этот сервер."),
 ];
 
 #[rustfmt::skip]
@@ -93,6 +117,12 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
     ("Still unreachable. Check the server and try again.", "Még mindig nem érhető el. Ellenőrizd a szervert, és próbáld újra."),
     ("Your retried dictation is on the clipboard.", "Az újraküldött diktálás a vágólapon van."),
     ("Server unreachable. Your dictation is held in memory for Retry.", "A szerver nem érhető el. A diktálásod a memóriában marad az újrapróbáláshoz."),
+    ("On {}", "Itt: {}"),
+    ("Used by 1 device", "1 eszköz használja"),
+    ("Used by {} devices", "{} eszköz használja"),
+    ("Models on {}", "Modellek itt: {}"),
+    ("Couldn't load the server's models", "Nem sikerült betölteni a szerver modelljeit"),
+    ("Changing the model changes it for every device that uses this server.", "A modell módosítása minden olyan eszközön módosítja, amely ezt a szervert használja."),
 ];
 
 #[rustfmt::skip]
@@ -111,4 +141,10 @@ pub(super) const TURKISH: &[(&str, &str)] = &[
     ("Still unreachable. Check the server and try again.", "Hâlâ ulaşılamıyor. Sunucuyu kontrol edip yeniden deneyin."),
     ("Your retried dictation is on the clipboard.", "Yeniden denenen dikteniz panoda."),
     ("Server unreachable. Your dictation is held in memory for Retry.", "Sunucuya ulaşılamıyor. Dikteniz yeniden denemek için bellekte tutuluyor."),
+    ("On {}", "{} üzerinde"),
+    ("Used by 1 device", "1 cihaz kullanıyor"),
+    ("Used by {} devices", "{} cihaz kullanıyor"),
+    ("Models on {}", "{} üzerindeki modeller"),
+    ("Couldn't load the server's models", "Sunucunun modelleri yüklenemedi"),
+    ("Changing the model changes it for every device that uses this server.", "Modeli değiştirmek, bu sunucuyu kullanan her cihaz için değiştirir."),
 ];

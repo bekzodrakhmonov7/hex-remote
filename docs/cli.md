@@ -522,6 +522,16 @@ names what would download and its size; only confirming it switches
 `transcription_mode` to `local` and downloads the selected model, and
 Cancel downloads nothing.
 
+In Remote mode, Settings › General's Speech model row and its picker list the
+server's Models (titled "Models on <server>", with how many Paired devices
+share the Server-wide model) instead of this device's catalog. Choosing one
+asks the server to download and switch to it for every Paired device; while it
+downloads, the open picker asks the server every half second and shows its
+progress. Nothing goes to this device's model preparation and nothing
+downloads here. The server saves the choice as its own `transcription`
+setting once the model is ready, and a newer choice stops one still
+downloading.
+
 `hex status` with a paired server asks it directly (this needs no running
 Hex) and adds `remote_server` to the reply, and a `Server` line:
 

@@ -12,13 +12,15 @@ use zeroize::Zeroizing;
 use super::pairing::{self, Code, Role};
 use super::protocol::{
     self, AUTHORIZATION_SCHEME, Health, Outdated, PROTOCOL_HEADER, PairFinish, PairFinished,
-    PairStart, PairStarted, Refusal, Transcript, hex, unhex,
+    PairStart, PairStarted, Refusal, ServerModels, Transcript, hex, unhex,
 };
 use crate::app_settings::RemoteServer;
 use crate::net::pinned::{self, Pin};
 
 const PAIR_TIMEOUT: Duration = Duration::from_secs(10);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(3);
+/// How long listing or choosing the server's Models may take.
+const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the server may take to answer a clip before its own share,
 /// covering a queue behind other devices and loading the Server-wide model.
 const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -348,7 +350,53 @@ impl Connection {
                 timeout: TRANSCRIBE_TIMEOUT + audio * TRANSCRIBE_SECONDS_PER_AUDIO_SECOND,
             },
         )
-        .map_err(|failure| match failure {
+        .map_err(|failure| self.refused(failure))?;
+        let transcript: Transcript = answer(&response)?;
+        Ok(ServerTranscript {
+            text: transcript.text,
+            language: transcript.language,
+            model: transcript.model.and_then(|model| model.parse().ok()),
+        })
+    }
+
+    /// The server's Models, the Server-wide model, and its change under way.
+    pub(crate) fn models(&self) -> Result<ServerModels, Refused> {
+        self.json("GET", protocol::MODELS, &[])
+    }
+
+    /// Asks the server to download and switch to `model` for every Paired
+    /// device. Answers once the change has started, with the list then.
+    pub(crate) fn choose_model(&self, model: &str) -> Result<ServerModels, Refused> {
+        let body = serde_json::to_vec(&protocol::ChooseModel {
+            model: model.to_owned(),
+        })
+        .unwrap_or_default();
+        self.json("POST", protocol::CHOOSE_MODEL, &body)
+    }
+
+    fn json<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        path: &str,
+        body: &[u8],
+    ) -> Result<T, Refused> {
+        let response = send(
+            &self.server.address,
+            Pin::Fingerprint(&self.server.fingerprint),
+            method,
+            path,
+            body,
+            Some(&self.credentials),
+            self.protocol,
+            MODELS_TIMEOUT,
+        )
+        .map_err(|failure| self.refused(failure))?;
+        answer(&response)
+    }
+
+    /// A request's failure, worded for the person.
+    fn refused(&self, failure: Failure) -> Refused {
+        match failure {
             Failure::Outdated(outdated) => Refused::Answered(outdated.message().to_owned()),
             Failure::Unreachable(reason) => Refused::Unreachable(format!(
                 "{UNREACHABLE_START}{}{UNREACHABLE_MIDDLE}{reason}",
@@ -357,34 +405,28 @@ impl Connection {
             Failure::CertificateChanged => {
                 Refused::Answered(ServerState::CertificateChanged.message())
             }
-        })?;
-        match response.status {
-            200 => {
-                let transcript: Transcript =
-                    serde_json::from_slice(&response.body).map_err(|_| {
-                        Refused::Answered(
-                            "The Remote server answered something Hex doesn't understand.".into(),
-                        )
-                    })?;
-                Ok(ServerTranscript {
-                    text: transcript.text,
-                    language: transcript.language,
-                    model: transcript.model.and_then(|model| model.parse().ok()),
-                })
-            }
-            401 => Err(Refused::Answered(ServerState::Rejected.message())),
-            status => Err(Refused::Answered(
-                serde_json::from_slice::<Refusal>(&response.body).map_or_else(
-                    |_| format!("The Remote server answered HTTP {status}."),
-                    |refusal| refusal.message,
-                ),
-            )),
         }
     }
 
     /// Asks the server how it is, as [`check`] does.
     pub(crate) fn check(&self) -> ServerState {
         check(&self.server, &self.credentials, self.protocol)
+    }
+}
+
+/// A paired server's answer as `T`, or its refusal worded for the person.
+fn answer<T: DeserializeOwned>(response: &pinned::Response) -> Result<T, Refused> {
+    match response.status {
+        200 => serde_json::from_slice(&response.body).map_err(|_| {
+            Refused::Answered("The Remote server answered something Hex doesn't understand.".into())
+        }),
+        401 => Err(Refused::Answered(ServerState::Rejected.message())),
+        status => Err(Refused::Answered(
+            serde_json::from_slice::<Refusal>(&response.body).map_or_else(
+                |_| format!("The Remote server answered HTTP {status}."),
+                |refusal| refusal.message,
+            ),
+        )),
     }
 }
 

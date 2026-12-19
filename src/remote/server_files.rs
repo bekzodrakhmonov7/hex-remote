@@ -128,7 +128,6 @@ impl Devices {
             .find(|device| device.id == id && device.key_sha256 == hash)
     }
 
-    #[cfg(test)]
     pub(crate) fn list(&self) -> &[Device] {
         &self.devices
     }

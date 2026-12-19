@@ -26,6 +26,7 @@ fn serve_in(dir: &TempDir, code_lifetime: Duration, protocol: u32) -> Server {
             dir: dir.path().to_owned(),
             code_lifetime,
             protocol,
+            catalog: std::sync::Arc::new(super::model_tests::FakeCatalog::default()),
         },
         engine,
     )

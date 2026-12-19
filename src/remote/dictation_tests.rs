@@ -8,8 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use super::TempDir;
 use super::client::{self, Connection, Credentials};
+use super::model_tests::FakeCatalog;
 use super::protocol::PROTOCOL_VERSION;
 use super::serve::{CODE_LIFETIME, ServeConfig, Server};
+use super::server_models::Catalog;
 use crate::app_settings::{AppSettings, TranscriptionMode};
 use crate::transcription::engine::{Offline, Source, TranscriptionEngine};
 use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
@@ -25,6 +27,15 @@ pub(super) fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
 pub(super) fn serve_at(
     dir: &TempDir,
     bind: std::net::SocketAddr,
+) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
+    serve_with(dir, bind, Arc::new(FakeCatalog::default()))
+}
+
+/// [`serve_at`] offering `catalog`'s Models.
+pub(super) fn serve_with(
+    dir: &TempDir,
+    bind: std::net::SocketAddr,
+    catalog: Arc<dyn Catalog>,
 ) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let engine = TranscriptionEngine::fake(
@@ -49,6 +60,7 @@ pub(super) fn serve_at(
             dir: dir.path().to_owned(),
             code_lifetime: CODE_LIFETIME,
             protocol: PROTOCOL_VERSION,
+            catalog,
         },
         engine,
     )
@@ -66,7 +78,7 @@ pub(super) fn pair(server: &Server) -> client::Paired {
     .unwrap()
 }
 
-fn device_engine(paired: client::Paired) -> TranscriptionEngine {
+pub(super) fn device_engine(paired: client::Paired) -> TranscriptionEngine {
     TranscriptionEngine::start_remote(Connection::new(
         paired.server,
         paired.credentials,

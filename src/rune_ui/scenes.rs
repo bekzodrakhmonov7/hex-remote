@@ -55,6 +55,8 @@ pub(super) const SCENES: &[Scene] = &[
     ("server-unreachable-status", remote_fixtures::status),
     ("server-unreachable", remote_fixtures::prompt),
     ("server-unreachable-local", remote_fixtures::confirm_local),
+    ("server-models-general", remote_fixtures::models_row),
+    ("server-models", remote_fixtures::models_picker),
     ("disabled", |ui| {
         *ui = portal_fixture();
         if let Some(view) = &mut ui.view {
