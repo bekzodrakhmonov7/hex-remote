@@ -9,18 +9,21 @@ pub(crate) mod cli;
 mod client;
 #[cfg(test)]
 mod dictation_tests;
+pub(crate) mod link;
 mod pairing;
 mod protocol;
 mod serve;
 mod server_files;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unreachable_tests;
 
 use color_eyre::eyre::{Result, eyre};
 
 use crate::app_settings::{RemoteServer, TranscriptionMode};
 use crate::transcription::engine::TranscriptionEngine;
-pub(crate) use client::Connection;
+pub(crate) use client::{Connection, unreachable_failure};
 
 /// The engine a listener transcribes on in Remote mode, whose every clip the
 /// paired Remote server (`server`) transcribes; `None` in Local mode, where

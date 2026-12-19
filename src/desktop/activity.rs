@@ -122,6 +122,9 @@ pub(crate) fn failure_explanation(message: &str) -> String {
         crate::desktop::i18n::tr(crate::paste::POST_EVENT_REFUSED).to_owned()
     } else if crate::paste::blocked_by_windows(message) {
         crate::desktop::i18n::tr(crate::paste::WINDOWS_PASTE_BLOCKED).to_owned()
+    } else if crate::remote::unreachable_failure(message) {
+        crate::desktop::i18n::tr("Server unreachable. Your dictation is held in memory for Retry.")
+            .to_owned()
     } else {
         message.to_owned()
     }

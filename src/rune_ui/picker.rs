@@ -255,7 +255,7 @@ fn owned_by_hex(model: &ModelDefinition) -> bool {
 }
 
 /// A size as the picker writes one: `2.4 GB`, `640 MB`.
-fn bytes_label(bytes: u64) -> String {
+pub(super) fn bytes_label(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
         format!("{:.1} GB", bytes as f64 / 1_000_000_000.0)
     } else {

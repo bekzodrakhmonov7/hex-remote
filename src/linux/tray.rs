@@ -386,6 +386,7 @@ pub(crate) fn view(snapshot: &HostSnapshot, dictation_audio: Option<bool>) -> Tr
                 crate::transcription::models::is_installed,
             ),
         )
+        .with_status(desktop.listener.status)
     }
 }
 

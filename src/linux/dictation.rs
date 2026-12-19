@@ -800,6 +800,12 @@ pub(crate) fn run(
                         print.send(PrintedTranscript::NotRecording);
                     }
                 }
+                // Remote mode with the server unreachable: the press records
+                // nothing and opens the Server unreachable prompt instead.
+                HotkeyEvent::Start { .. }
+                    if !capture.is_recording()
+                        && !start_pending
+                        && crate::remote::link::refuse_shortcut() => {}
                 // An Annotate capture never takes the shortcut: it dictates
                 // as usual while the capture records.
                 HotkeyEvent::Start { flavour, command }

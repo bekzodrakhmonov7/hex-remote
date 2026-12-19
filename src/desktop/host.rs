@@ -45,6 +45,9 @@ pub(crate) enum ListenerStatus {
     ModelRequired,
     /// Transcription mode is Remote and no Remote server is paired yet.
     NoServerPaired,
+    /// Transcription mode is Remote and the paired server doesn't answer, so
+    /// the dictation shortcut opens the Server unreachable prompt.
+    ServerUnreachable,
     WaitingForSetup,
     Stopped,
     Sleeping,
@@ -53,7 +56,7 @@ pub(crate) enum ListenerStatus {
 }
 
 impl ListenerStatus {
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 13] = [
         Self::Disabled,
         Self::Enabling,
         Self::Enabled,
@@ -61,6 +64,7 @@ impl ListenerStatus {
         Self::CouldNotEnable,
         Self::ModelRequired,
         Self::NoServerPaired,
+        Self::ServerUnreachable,
         Self::WaitingForSetup,
         Self::Stopped,
         Self::Sleeping,
@@ -78,6 +82,7 @@ impl ListenerStatus {
             Self::CouldNotEnable => "Couldn't enable",
             Self::ModelRequired => "Model required",
             Self::NoServerPaired => "No server paired",
+            Self::ServerUnreachable => "Server unreachable",
             Self::WaitingForSetup => "Waiting for setup",
             Self::Stopped => "Stopped",
             Self::Sleeping => "Sleeping",

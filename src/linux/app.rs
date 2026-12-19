@@ -1376,7 +1376,7 @@ impl LinuxDesktopHost {
                 warming: self.listener.as_ref().is_some_and(|listener| {
                     matches!(listener.startup, ListenerStartup::Awaiting { .. })
                 }),
-                status: self.status,
+                status: crate::remote::link::shown(self.status),
                 notice: crate::linux::paste::listener_warning(self.is_running()),
                 shortcuts: self
                     .listener

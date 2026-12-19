@@ -277,9 +277,37 @@ pub(crate) struct ServerTranscript {
     pub(crate) model: Option<crate::transcription::models::TranscriptionModelId>,
 }
 
+/// How a clip's failure reads when the server didn't answer:
+/// `The Remote server “<name>” is unreachable: <reason>`.
+const UNREACHABLE_START: &str = "The Remote server “";
+const UNREACHABLE_MIDDLE: &str = "” is unreachable: ";
+
+/// Whether a dictation failed because the paired server didn't answer, so
+/// its clip is held for Retry.
+pub(crate) fn unreachable_failure(message: &str) -> bool {
+    message.starts_with(UNREACHABLE_START) && message.contains(UNREACHABLE_MIDDLE)
+}
+
+/// Why the server didn't transcribe a clip, worded for the person dictating.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// Nothing answered: the clip may go through once the server is back.
+    Unreachable(String),
+    /// The server answered and refused, or isn't the one this device paired.
+    Answered(String),
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreachable(message) | Self::Answered(message) => formatter.write_str(message),
+        }
+    }
+}
+
 /// This device's way to its paired server: the server it pinned at Pairing
 /// and the key that proves this device.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Connection {
     server: RemoteServer,
     credentials: Credentials,
@@ -298,12 +326,12 @@ impl Connection {
     /// Sends a whole 16 kHz clip and waits for its text. Every failure is
     /// this clip's error, worded for the person dictating; nothing is
     /// retried elsewhere and nothing is written down.
-    pub(crate) fn transcribe(&self, clip: &[f32]) -> Result<ServerTranscript, String> {
+    pub(crate) fn transcribe(&self, clip: &[f32]) -> Result<ServerTranscript, Refused> {
         if clip.len() > protocol::MAX_CLIP_SAMPLES {
-            return Err(format!(
+            return Err(Refused::Answered(format!(
                 "The clip is longer than the {} minutes a Remote server takes at once.",
                 protocol::MAX_CLIP_SECONDS / 60
-            ));
+            )));
         }
         let body = Zeroizing::new(protocol::encode_clip(clip));
         let audio = Duration::from_secs_f64(clip.len() as f64 / protocol::CLIP_SAMPLE_RATE as f64);
@@ -321,33 +349,42 @@ impl Connection {
             },
         )
         .map_err(|failure| match failure {
-            Failure::Outdated(outdated) => outdated.message().to_owned(),
-            Failure::Unreachable(reason) => {
-                format!(
-                    "The Remote server “{}” is unreachable: {reason}",
-                    self.server.name
-                )
+            Failure::Outdated(outdated) => Refused::Answered(outdated.message().to_owned()),
+            Failure::Unreachable(reason) => Refused::Unreachable(format!(
+                "{UNREACHABLE_START}{}{UNREACHABLE_MIDDLE}{reason}",
+                self.server.name
+            )),
+            Failure::CertificateChanged => {
+                Refused::Answered(ServerState::CertificateChanged.message())
             }
-            Failure::CertificateChanged => ServerState::CertificateChanged.message(),
         })?;
         match response.status {
             200 => {
-                let transcript: Transcript = serde_json::from_slice(&response.body)
-                    .map_err(|_| "The Remote server answered something Hex doesn't understand.")?;
+                let transcript: Transcript =
+                    serde_json::from_slice(&response.body).map_err(|_| {
+                        Refused::Answered(
+                            "The Remote server answered something Hex doesn't understand.".into(),
+                        )
+                    })?;
                 Ok(ServerTranscript {
                     text: transcript.text,
                     language: transcript.language,
                     model: transcript.model.and_then(|model| model.parse().ok()),
                 })
             }
-            401 => Err(ServerState::Rejected.message()),
-            status => Err(
+            401 => Err(Refused::Answered(ServerState::Rejected.message())),
+            status => Err(Refused::Answered(
                 serde_json::from_slice::<Refusal>(&response.body).map_or_else(
                     |_| format!("The Remote server answered HTTP {status}."),
                     |refusal| refusal.message,
                 ),
-            ),
+            )),
         }
+    }
+
+    /// Asks the server how it is, as [`check`] does.
+    pub(crate) fn check(&self) -> ServerState {
+        check(&self.server, &self.credentials, self.protocol)
     }
 }
 

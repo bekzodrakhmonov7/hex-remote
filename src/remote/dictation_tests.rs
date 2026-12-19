@@ -16,7 +16,16 @@ use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection}
 
 /// A server whose fake engine says how many samples it heard and how loud
 /// the loudest was, and keeps every clip it was given for the test to read.
-fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
+pub(super) fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
+    serve_at(dir, "127.0.0.1:0".parse().unwrap())
+}
+
+/// [`serve`] listening at `bind`, so a test can bring a stopped server back
+/// where its devices paired with it.
+pub(super) fn serve_at(
+    dir: &TempDir,
+    bind: std::net::SocketAddr,
+) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let engine = TranscriptionEngine::fake(
         TranscriptionSelection {
@@ -35,7 +44,7 @@ fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
     );
     let server = Server::start(
         ServeConfig {
-            bind: "127.0.0.1:0".parse().unwrap(),
+            bind,
             name: "Studio".into(),
             dir: dir.path().to_owned(),
             code_lifetime: CODE_LIFETIME,
@@ -47,7 +56,7 @@ fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
     (server, heard)
 }
 
-fn pair(server: &Server) -> client::Paired {
+pub(super) fn pair(server: &Server) -> client::Paired {
     client::pair(
         &server.address().to_string(),
         server.pairing_code().unwrap(),
@@ -67,15 +76,15 @@ fn device_engine(paired: client::Paired) -> TranscriptionEngine {
 }
 
 /// The device's local offline path: in Remote mode it must never run.
-fn no_local_model() -> Offline {
+pub(super) fn no_local_model() -> Offline {
     Box::new(|_, _| panic!("Remote mode ran a local model"))
 }
 
-fn one_second(level: f32) -> Vec<f32> {
+pub(super) fn one_second(level: f32) -> Vec<f32> {
     vec![level; 16_000]
 }
 
-fn files_in(dir: &Path) -> BTreeSet<String> {
+pub(super) fn files_in(dir: &Path) -> BTreeSet<String> {
     let mut files = BTreeSet::new();
     let mut folders = vec![dir.to_owned()];
     while let Some(folder) = folders.pop() {

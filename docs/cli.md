@@ -511,6 +511,17 @@ this device. A failed request fails that dictation with its reason, and
 nothing falls back to a local model. The mode and the paired server apply
 when the listener starts.
 
+While the server doesn't answer (checked every 20 seconds and after every
+dictation), `listener.status` reads `Server unreachable` in place of
+`Enabled`, and the tray, menu bar, and HUD say so. The dictation shortcut then
+records nothing: it opens a prompt with Retry, Open settings, and Use local
+instead. A dictation the server didn't answer for is held in memory only (never
+written to disk) until Retry sends it again, which puts its text on the
+clipboard, or until a later dictation goes through. Use local instead first
+names what would download and its size; only confirming it switches
+`transcription_mode` to `local` and downloads the selected model, and
+Cancel downloads nothing.
+
 `hex status` with a paired server asks it directly (this needs no running
 Hex) and adds `remote_server` to the reply, and a `Server` line:
 
@@ -746,7 +757,8 @@ recording", "The window isn't open"). Setting `kind` is one of `bool`,
 ```
 
 ```ts
-listener.status     Enabled | Waiting for setup | No microphone | Stopped (running false)
+listener.status     Enabled | Waiting for setup | No microphone | Server unreachable |
+                    Stopped (running false)
 listener.shortcuts  Wayland portal only: [{"name": "Dictation", "trigger": "Super+D"}], the keys the desktop
                     granted (changed in its settings or not); trigger null when it refused one
 capture.state       idle | recording | transcribing | unknown (the listener didn't answer or stopped)

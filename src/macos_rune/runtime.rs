@@ -621,7 +621,7 @@ impl Runtime {
                 status: if failure.is_some() {
                     ListenerStatus::Stopped
                 } else if running {
-                    ListenerStatus::Enabled
+                    crate::remote::link::shown(ListenerStatus::Enabled)
                 } else if self.settings.no_server_paired() {
                     ListenerStatus::NoServerPaired
                 } else {

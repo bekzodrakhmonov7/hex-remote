@@ -11,23 +11,33 @@
 use super::backend::{Backend, Handles};
 use super::*;
 use crate::remote::Connection;
+use crate::remote::link::Link;
 
 pub(super) struct Remote {
     connection: Connection,
     running: Running,
     stalled: Arc<AtomicBool>,
+    /// Where each answer goes, for "Server unreachable" and Retry.
+    link: Arc<Link>,
+    /// This engine's ticket on `link`.
+    ticket: u64,
 }
 
 impl Remote {
-    pub(super) fn new(connection: Connection, handles: Handles) -> Self {
+    pub(super) fn new(connection: Connection, link: Arc<Link>, handles: Handles) -> Self {
+        let ticket = link.attach(connection.clone());
         Self {
             connection,
             running: handles.running,
             stalled: handles.stalled,
+            link,
+            ticket,
         }
     }
 
-    fn transcribe(&mut self, clip: Vec<f32>, source: Source, job: Job) {
+    /// Sends `clip`; a dictation's clip (`hold`) the server didn't take is
+    /// held in memory for Retry.
+    fn transcribe(&mut self, clip: Vec<f32>, source: Source, job: Job, hold: bool) {
         if job.cancel.is_cancelled() {
             job.finish(Err("transcription was abandoned".into()));
             return;
@@ -36,18 +46,29 @@ impl Remote {
         self.stalled.store(false, Ordering::Release);
         self.running.enter(&job.cancel);
         job.start();
-        let result = self.connection.transcribe(&clip).map(|heard| Transcribed {
-            model: heard.model,
-            text: heard.text.trim().to_owned(),
-            language: heard.language,
-            ocr_prompt: None,
-            source,
-            finish_ms: started.elapsed().as_millis() as u64,
-        });
-        if let Err(reason) = &result {
+        let heard = self.connection.transcribe(&clip);
+        if let Err(reason) = &heard {
             tracing::warn!(%reason, "the Remote server didn't transcribe a clip");
         }
+        let result = match &heard {
+            Ok(heard) => Ok(Transcribed {
+                model: heard.model,
+                text: heard.text.trim().to_owned(),
+                language: heard.language.clone(),
+                ocr_prompt: None,
+                source,
+                finish_ms: started.elapsed().as_millis() as u64,
+            }),
+            Err(reason) => Err(reason.to_string()),
+        };
+        self.link.heard(self.ticket, &heard, clip, hold);
         job.finish(result);
+    }
+}
+
+impl Drop for Remote {
+    fn drop(&mut self) {
+        self.link.detach(self.ticket);
     }
 }
 
@@ -86,11 +107,11 @@ impl Backend for Remote {
         source: Source,
         job: Job,
     ) {
-        self.transcribe(clip, source, job);
+        self.transcribe(clip, source, job, true);
     }
 
     fn foreground(&mut self, clip: Vec<f32>, _: Offline, job: Job) {
-        self.transcribe(clip, Source::Offline, job);
+        self.transcribe(clip, Source::Offline, job, false);
     }
 
     /// Work that needs a local model has none to run on.
@@ -116,8 +137,17 @@ impl Backend for Remote {
 
 impl TranscriptionEngine {
     /// An engine whose every clip the Remote server behind `connection`
-    /// transcribes.
+    /// transcribes, reporting to this device's link, which a watcher keeps
+    /// asking the server.
     pub(crate) fn start_remote(connection: Connection) -> Result<Self> {
-        Self::with_backend(Held::default(), |handles| Remote::new(connection, handles))
+        crate::remote::link::watch();
+        Self::start_remote_linked(connection, crate::remote::link::global().clone())
+    }
+
+    /// [`Self::start_remote`] reporting to `link`.
+    pub(crate) fn start_remote_linked(connection: Connection, link: Arc<Link>) -> Result<Self> {
+        Self::with_backend(Held::default(), |handles| {
+            Remote::new(connection, link, handles)
+        })
     }
 }

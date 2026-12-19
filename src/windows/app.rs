@@ -1046,7 +1046,7 @@ impl WindowsDesktopHost {
             listener: DesktopListenerSnapshot {
                 running: self.is_running(),
                 warming: self.is_running() && self.awaiting_session_start,
-                status: self.status,
+                status: crate::remote::link::shown(self.status),
                 warning: self.indicator.failure(),
                 last_failure: self
                     .activity

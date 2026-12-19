@@ -732,6 +732,10 @@ pub fn run(
                         host.annotate_up(&timeline);
                     }
                 }
+                // Remote mode with the server unreachable: the press records
+                // nothing and opens the Server unreachable prompt instead.
+                HotkeyAction::Start
+                    if phase.is_idle() && crate::remote::link::refuse_shortcut() => {}
                 // A press while the microphone cannot capture yet (a stream
                 // that stopped delivering, or one still opening) is kept and
                 // starts at the first fresh chunk, as the released
