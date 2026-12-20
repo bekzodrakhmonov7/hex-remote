@@ -108,6 +108,7 @@ pub(crate) mod screenshot_history;
 pub(crate) mod screenshot_pin;
 #[cfg(hex_capture)]
 pub(crate) mod screenshot_thumbnail;
+mod server_discovery;
 mod server_models;
 mod server_unreachable;
 mod settings;
@@ -1513,6 +1514,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= server_unreachable::poll(ui);
     changed |= server_models::poll(ui);
     changed |= remote_onboarding::poll(ui);
+    changed |= server_discovery::poll(ui);
     #[cfg(hex_capture)]
     {
         changed |= scrawl::routing_rules::poll(ui, clock, on_screen);

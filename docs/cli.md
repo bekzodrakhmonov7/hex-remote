@@ -496,6 +496,16 @@ prints the certificate fingerprint and a 6-digit pairing code that works
 once, for 10 minutes, and retires after 5 wrong tries; restart `hex serve`
 for another. Ctrl-C stops it.
 
+Unless it listens only on this computer, `hex serve` also advertises itself
+on the local network over mDNS/DNS-SD as `_hex._tcp` (its name, which is
+this computer's unless `--name` gives another, and protocol version, nothing
+else; `docs/research/local-network-discovery.md`). The
+first launch's address step and Settings' Pair sheet list the servers they
+find there, and picking one fills in its address. Discovery only suggests
+an address: trust still comes from the pairing code and the pinned
+certificate, and a typed address (a VPN or Tailscale carries no multicast)
+always works, whether or not discovery does.
+
 `hex remote pair <address> <code>` pairs this device with it (the address
 takes `:port` unless it is 7323). The code is proven with SPAKE2 and bound
 to the certificate the device saw, so a wrong code, or a server in between,

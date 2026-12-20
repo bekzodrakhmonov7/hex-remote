@@ -50,6 +50,25 @@ pub(crate) fn serve(listen: SocketAddr, name: Option<String>) -> Result<()> {
     let definition = crate::transcription::models::definition(selection.model);
     let installed = crate::transcription::models::is_installed(&definition, &selection.language);
     println!("Hex server “{name}” listening on {}", server.address());
+    // Discovery only saves typing an address, so its failure never stops
+    // the server.
+    let _advertisement = match super::discovery::advertise(
+        &name,
+        server.address(),
+        PROTOCOL_VERSION,
+    ) {
+        Some(Ok(advertisement)) => {
+            println!("Advertised on the local network as “{name}”");
+            Some(advertisement)
+        }
+        Some(Err(error)) => {
+            println!(
+                "Not advertised on the local network ({error:#}); devices can still type this computer's address"
+            );
+            None
+        }
+        None => None,
+    };
     println!("Certificate fingerprint: {}", server.fingerprint());
     println!(
         "Model: {}{}",

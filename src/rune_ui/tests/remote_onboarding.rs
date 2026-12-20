@@ -13,6 +13,7 @@ pub(super) const SCENES: &[&str] = &[
     "onboarding-choice",
     "onboarding-remote-guide",
     "onboarding-remote-address",
+    "onboarding-remote-address-unsearchable",
     "onboarding-remote-code",
     "onboarding-remote-code-failed",
     "onboarding-remote-model",
@@ -128,6 +129,42 @@ fn the_address_is_needed_before_the_code() {
     settle(&mut rt);
     tap(&mut rt, "remote-continue");
     assert_eq!(step(&rt), Some(Step::RemoteCode));
+}
+
+#[test]
+fn a_server_found_on_the_network_fills_in_its_address() {
+    let mut rt = runtime("onboarding-remote-address", true, PANE_SIZE);
+    for shown in ["On this network", "Studio", "192.0.2.7"] {
+        assert!(texts(&rt).contains(&shown.to_owned()), "{:?}", texts(&rt));
+    }
+    let use_it = node(&rt, "found-server-0-use");
+    assert_eq!(use_it["name"], "Use");
+    tap(&mut rt, "found-server-0-use");
+    assert_eq!(rt.state.remote_setup.address.text, "192.0.2.7");
+    assert_eq!(step(&rt), Some(Step::RemoteCode), "on to its pairing code");
+    assert!(
+        texts(&rt).iter().any(|text| text.contains("192.0.2.7")),
+        "{:?}",
+        texts(&rt)
+    );
+    assert!(downloads(&rt).is_empty(), "{:?}", sent(&rt));
+}
+
+#[test]
+fn a_search_that_could_not_start_leaves_the_typed_address() {
+    let mut rt = runtime("onboarding-remote-address-unsearchable", true, PANE_SIZE);
+    assert!(
+        texts(&rt).contains(
+            &"Couldn't look for servers on this network. Type the address instead.".to_owned()
+        ),
+        "{:?}",
+        texts(&rt)
+    );
+    assert!(rt.find("found-server-0").is_none());
+    assert!(names_a_field(&rt, "Server address"));
+    tap(&mut rt, "remote-continue");
+    assert_eq!(step(&rt), Some(Step::RemoteCode));
+    assert_eq!(rt.state.remote_setup.address.text, "studio.local");
 }
 
 #[test]

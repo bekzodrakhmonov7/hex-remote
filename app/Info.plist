@@ -57,6 +57,12 @@
   <string>Hex reads your calendar on this Mac to remind you before meetings and title their recordings. Nothing leaves your Mac.</string>
   <key>NSCalendarsUsageDescription</key>
   <string>Hex reads your calendar on this Mac to remind you before meetings and title their recordings. Nothing leaves your Mac.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_hex._tcp</string>
+  </array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Hex looks for and connects to your own Hex server on this network when you transcribe on your server.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Hex uses your microphone for private local dictation and does not store the captured audio.</string>
   <key>SUPublicEDKey</key>

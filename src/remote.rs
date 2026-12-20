@@ -9,6 +9,7 @@ pub(crate) mod cli;
 mod client;
 #[cfg(test)]
 pub(crate) mod dictation_tests;
+pub(crate) mod discovery;
 pub(crate) mod link;
 #[cfg(test)]
 mod meeting_tests;

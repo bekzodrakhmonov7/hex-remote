@@ -457,6 +457,10 @@ pub(super) const SCENES: &[Scene] = &[
     ("onboarding-choice", remote_fixtures::choice),
     ("onboarding-remote-guide", remote_fixtures::guide),
     ("onboarding-remote-address", remote_fixtures::address),
+    (
+        "onboarding-remote-address-unsearchable",
+        remote_fixtures::address_unsearchable,
+    ),
     ("onboarding-remote-code", remote_fixtures::code),
     (
         "onboarding-remote-code-failed",

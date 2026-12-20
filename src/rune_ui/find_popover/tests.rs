@@ -43,7 +43,8 @@ fn show(rt: &mut Runtime<Ui>, pane: Pane) {
 
 /// Rows that show the person's own things or a status, not a setting:
 /// the next meetings on their calendar, each keyboard input source and
-/// coding agent on this computer, and status lines.
+/// coding agent on this computer, servers found on the local network, and
+/// status lines.
 fn not_a_setting(key: &str) -> bool {
     let numbered = |prefix: &str| {
         key.strip_prefix(prefix)
@@ -51,6 +52,7 @@ fn not_a_setting(key: &str) -> bool {
     };
     numbered("upcoming")
         || numbered("input-source")
+        || numbered("found-server-")
         || (key.starts_with("agent-") && !key.starts_with("agent-prompt"))
         || matches!(key, "opencode-unavailable" | "scrawl-running-row")
         // The Remote server's Models are choices in its picker, not settings.

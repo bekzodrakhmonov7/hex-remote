@@ -18,7 +18,7 @@ use rune_kit::TextInput;
 use super::controls::{ButtonKind, METRICS, Paint, button, button_enabled, card};
 use super::lists::{Tone, error_panel};
 use super::onboarding_kit::landing::heading;
-use super::{Request, Ui, onboarding, server_models};
+use super::{Request, Ui, onboarding, server_discovery, server_models};
 use crate::app_settings::{RemoteServer, TranscriptionMode};
 use crate::desktop::host::DesktopAction;
 use crate::desktop::i18n::{tr, tr_fill};
@@ -41,6 +41,8 @@ pub(super) struct RemoteSetup {
     pub(super) error: Option<String>,
     /// The guide's command was just copied.
     copied: bool,
+    /// Servers found on the local network, while a screen asks for one.
+    pub(super) discovery: super::server_discovery::Discovery,
 }
 
 impl Default for RemoteSetup {
@@ -53,6 +55,7 @@ impl Default for RemoteSetup {
             fixture_pairing: false,
             error: None,
             copied: false,
+            discovery: Default::default(),
         }
     }
 }
@@ -76,6 +79,11 @@ fn step(ui: &Ui) -> Option<Step> {
         .as_ref()
         .filter(|tour| tour.flow.choosing())
         .map(|tour| tour.flow.step())
+}
+
+/// Whether the tour asks for the server's address.
+pub(super) fn asks_address(ui: &Ui) -> bool {
+    step(ui) == Some(Step::RemoteAddress)
 }
 
 /// Whether the tour waits on the server's Model, so its download is
@@ -377,7 +385,8 @@ fn note(p: Paint, key: &str, copy: &str) -> El {
         .wrap()
 }
 
-/// The address `hex serve` shows.
+/// The address `hex serve` shows, typed or picked from the servers found
+/// on the local network.
 fn address(ui: &Ui, p: Paint) -> El {
     let entered = !ui.remote_setup.address.text.trim().is_empty();
     let field = TextInput::new(&ui.remote_setup.address)
@@ -393,7 +402,10 @@ fn address(ui: &Ui, p: Paint) -> El {
         "remote-address",
         tr("Enter your server's address"),
         tr("Type the address hex serve shows, such as studio.local or 192.168.1.20."),
-        vec![field],
+        vec![
+            field,
+            server_discovery::list(ui, p, "found-servers", |ui| input(ui, Input::Continue)),
+        ],
         vec![
             back_button(p),
             button_enabled(
@@ -526,6 +538,7 @@ pub(super) fn fixture(ui: &mut Ui, at: Step) {
     }
     input(ui, Input::Continue);
     ui.remote_setup.address = TextEdit::new("studio.local".to_owned());
+    server_discovery::fixture(ui, Some(vec![server_discovery::studio()]));
     if at == Step::RemoteAddress {
         return;
     }
@@ -540,6 +553,13 @@ pub(super) fn fixture(ui: &mut Ui, at: Step) {
     if let Some(server) = server {
         paired(ui, server);
     }
+}
+
+/// The address step where searching the local network couldn't start:
+/// the address is typed.
+pub(super) fn fixture_unsearchable(ui: &mut Ui) {
+    fixture(ui, Step::RemoteAddress);
+    server_discovery::fixture(ui, None);
 }
 
 /// Pairing refused, on the code step.

@@ -80,10 +80,17 @@ pub(in crate::rune_ui) fn guide(ui: &mut Ui) {
     remote_onboarding::fixture(ui, TourStep::RemoteGuide);
 }
 
-/// The server's address, typed.
+/// The server's address, typed, with Studio found on the local network.
 pub(in crate::rune_ui) fn address(ui: &mut Ui) {
     *ui = portal_fixture();
     remote_onboarding::fixture(ui, TourStep::RemoteAddress);
+}
+
+/// The server's address, typed where the local network couldn't be
+/// searched.
+pub(in crate::rune_ui) fn address_unsearchable(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture_unsearchable(ui);
 }
 
 /// The pairing code, typed.

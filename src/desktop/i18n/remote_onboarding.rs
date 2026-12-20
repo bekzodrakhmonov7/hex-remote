@@ -28,6 +28,9 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
     ("Choose a model for {}", ["Wybierz model dla {}", "为 {} 选择模型", "{} のモデルを選択", "Wähle ein Modell für {}", "Elige un modelo para {}", "Оберіть модель для {}"]),
     ("Your server has no speech model ready yet. Pick one and the server downloads it. This device downloads nothing.", ["Serwer nie ma jeszcze gotowego modelu mowy. Wybierz jeden, a serwer go pobierze. To urządzenie niczego nie pobiera.", "你的服务器还没有可用的语音模型。选择一个，服务器会下载它。此设备不下载任何内容。", "サーバーにはまだ使える音声モデルがありません。1 つ選ぶとサーバーがダウンロードします。このデバイスは何もダウンロードしません。", "Dein Server hat noch kein Sprachmodell bereit. Wähle eines, und der Server lädt es herunter. Dieses Gerät lädt nichts herunter.", "Tu servidor aún no tiene ningún modelo de voz listo. Elige uno y el servidor lo descargará. Este dispositivo no descarga nada.", "На сервері ще немає готової моделі мовлення. Оберіть одну, і сервер її завантажить. Цей пристрій нічого не завантажує."]),
     ("Asking your server for its models…", ["Pobieranie listy modeli z serwera…", "正在向服务器获取模型列表…", "サーバーにモデルを問い合わせています…", "Frage deinen Server nach seinen Modellen…", "Consultando los modelos de tu servidor…", "Запитуємо в сервера його моделі…"]),
+    ("On this network", ["W tej sieci", "在此网络上", "このネットワーク上", "In diesem Netzwerk", "En esta red", "У цій мережі"]),
+    ("Looking for Hex servers on this network. If yours doesn't show up, type its address.", ["Szukanie serwerów Hex w tej sieci. Jeśli twojego nie widać, wpisz jego adres.", "正在此网络上查找 Hex 服务器。如果没有显示你的服务器，请输入它的地址。", "このネットワークで Hex サーバーを探しています。表示されない場合は、アドレスを入力してください。", "Suche nach Hex-Servern in diesem Netzwerk. Wenn deiner nicht erscheint, gib seine Adresse ein.", "Buscando servidores de Hex en esta red. Si el tuyo no aparece, escribe su dirección.", "Шукаємо сервери Hex у цій мережі. Якщо вашого немає, введіть його адресу."]),
+    ("Couldn't look for servers on this network. Type the address instead.", ["Nie udało się wyszukać serwerów w tej sieci. Wpisz adres ręcznie.", "无法在此网络上查找服务器。请改为输入地址。", "このネットワークでサーバーを探せませんでした。代わりにアドレスを入力してください。", "Konnte in diesem Netzwerk nicht nach Servern suchen. Gib stattdessen die Adresse ein.", "No se pudieron buscar servidores en esta red. Escribe la dirección.", "Не вдалося шукати сервери в цій мережі. Введіть адресу вручну."]),
 ];
 
 #[rustfmt::skip]
@@ -53,6 +56,9 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
     ("Choose a model for {}", "Choisissez un modèle pour {}"),
     ("Your server has no speech model ready yet. Pick one and the server downloads it. This device downloads nothing.", "Votre serveur n’a encore aucun modèle vocal prêt. Choisissez-en un et le serveur le téléchargera. Cet appareil ne télécharge rien."),
     ("Asking your server for its models…", "Récupération des modèles de votre serveur…"),
+    ("On this network", "Sur ce réseau"),
+    ("Looking for Hex servers on this network. If yours doesn't show up, type its address.", "Recherche de serveurs Hex sur ce réseau. Si le vôtre n’apparaît pas, saisissez son adresse."),
+    ("Couldn't look for servers on this network. Type the address instead.", "Impossible de rechercher des serveurs sur ce réseau. Saisissez plutôt l’adresse."),
 ];
 
 #[rustfmt::skip]
@@ -78,6 +84,9 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
     ("Choose a model for {}", "Escolha um modelo para {}"),
     ("Your server has no speech model ready yet. Pick one and the server downloads it. This device downloads nothing.", "Seu servidor ainda não tem um modelo de voz pronto. Escolha um e o servidor o baixará. Este dispositivo não baixa nada."),
     ("Asking your server for its models…", "Consultando os modelos do seu servidor…"),
+    ("On this network", "Nesta rede"),
+    ("Looking for Hex servers on this network. If yours doesn't show up, type its address.", "Procurando servidores Hex nesta rede. Se o seu não aparecer, digite o endereço dele."),
+    ("Couldn't look for servers on this network. Type the address instead.", "Não foi possível procurar servidores nesta rede. Digite o endereço."),
 ];
 
 #[rustfmt::skip]
@@ -103,6 +112,9 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
     ("Choose a model for {}", "Выберите модель для {}"),
     ("Your server has no speech model ready yet. Pick one and the server downloads it. This device downloads nothing.", "На сервере ещё нет готовой модели речи. Выберите её, и сервер загрузит её. Это устройство ничего не загружает."),
     ("Asking your server for its models…", "Запрашиваем модели у сервера…"),
+    ("On this network", "В этой сети"),
+    ("Looking for Hex servers on this network. If yours doesn't show up, type its address.", "Ищем серверы Hex в этой сети. Если вашего нет, введите его адрес."),
+    ("Couldn't look for servers on this network. Type the address instead.", "Не удалось выполнить поиск серверов в этой сети. Введите адрес вручную."),
 ];
 
 #[rustfmt::skip]
@@ -128,6 +140,9 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
     ("Choose a model for {}", "Válassz modellt ehhez: {}"),
     ("Your server has no speech model ready yet. Pick one and the server downloads it. This device downloads nothing.", "A szervereden még nincs kész beszédmodell. Válassz egyet, és a szerver letölti. Ez az eszköz semmit sem tölt le."),
     ("Asking your server for its models…", "A szerver modelljeinek lekérése…"),
+    ("On this network", "Ezen a hálózaton"),
+    ("Looking for Hex servers on this network. If yours doesn't show up, type its address.", "Hex-szerverek keresése ezen a hálózaton. Ha a tiéd nem jelenik meg, írd be a címét."),
+    ("Couldn't look for servers on this network. Type the address instead.", "Nem sikerült szervereket keresni ezen a hálózaton. Írd be inkább a címet."),
 ];
 
 #[rustfmt::skip]
@@ -153,4 +168,7 @@ pub(super) const TURKISH: &[(&str, &str)] = &[
     ("Choose a model for {}", "{} için bir model seçin"),
     ("Your server has no speech model ready yet. Pick one and the server downloads it. This device downloads nothing.", "Sunucunuzda henüz hazır bir konuşma modeli yok. Birini seçin, sunucu indirsin. Bu cihaz hiçbir şey indirmez."),
     ("Asking your server for its models…", "Sunucunuzdan modelleri isteniyor…"),
+    ("On this network", "Bu ağda"),
+    ("Looking for Hex servers on this network. If yours doesn't show up, type its address.", "Bu ağda Hex sunucuları aranıyor. Sunucunuz görünmüyorsa adresini yazın."),
+    ("Couldn't look for servers on this network. Type the address instead.", "Bu ağda sunucu aranamadı. Bunun yerine adresi yazın."),
 ];

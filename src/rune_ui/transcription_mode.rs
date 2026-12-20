@@ -409,6 +409,7 @@ fn pair_panel(ui: &Ui, p: Paint) -> El {
             .on_submit(pair)
             .build(p.k)
             .key("transcription-server-address"),
+        super::server_discovery::list(ui, p, "transcription-found-servers", |_| {}),
         TextInput::new(&setup.code)
             .placeholder("123 456")
             .label(tr("Pairing code"))
@@ -473,12 +474,13 @@ pub(super) fn fixture_confirm_local(ui: &mut Ui) {
 }
 
 /// A fixture of On my server picked with no server paired: the Pair sheet,
-/// address and code typed.
+/// Studio found on the local network, address and code typed.
 pub(super) fn fixture_pairing(ui: &mut Ui) {
     ui.settings.transcription_mode = TranscriptionMode::Local;
     ui.settings.remote_server = None;
     ui.picker.installed = Some(Vec::new());
     choose(ui, TranscriptionMode::Remote);
+    super::server_discovery::fixture(ui, Some(vec![super::server_discovery::studio()]));
     ui.remote_setup.address = TextEdit::new("studio.local".to_owned());
     ui.remote_setup.code = TextEdit::new("482 913".to_owned());
 }

@@ -161,6 +161,24 @@ fn local_to_remote_without_a_server_pairs_first() {
 }
 
 #[test]
+fn the_pair_sheet_offers_servers_found_on_the_network() {
+    let mut rt = runtime("transcription-pair", true, TALL_SIZE);
+    rt.state.remote_setup.address = rune::TextEdit::new(String::new());
+    rt.invalidate();
+    settle(&mut rt);
+    assert!(shows(&rt, "On this network"));
+    assert!(shows(&rt, "Studio"));
+    tap(&mut rt, "found-server-0-use");
+    assert_eq!(rt.state.remote_setup.address.text, "192.0.2.7");
+    assert!(
+        rt.state.is_modal(Modal::Transcription(Sheet::Pair)),
+        "the sheet still asks for the pairing code"
+    );
+    tap(&mut rt, "transcription-pair-confirm");
+    assert!(shows(&rt, "Pairing…"));
+}
+
+#[test]
 fn cancelling_pairing_drops_its_answer() {
     let mut rt = runtime("transcription-pair", true, TALL_SIZE);
     tap(&mut rt, "transcription-pair-confirm");

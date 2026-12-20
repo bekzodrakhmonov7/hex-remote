@@ -224,10 +224,12 @@ pub enum ControlCli {
     ///
     /// Runs the transcription engine and speech detector here in Local mode
     /// and listens over HTTPS (a self-signed certificate made on the first
-    /// run) for Paired devices only. Prints a pairing code that works once,
-    /// for 10 minutes; restart for another. Never opens a window, keyboard
-    /// hooks, or the microphone. `hex serve devices` lists the Paired
-    /// devices and `hex serve revoke <name>` ends one's Pairing.
+    /// run) for Paired devices only, advertised on the local network
+    /// (mDNS, `_hex._tcp`) unless it listens only here. Prints a pairing
+    /// code that works once, for 10 minutes; restart for another. Never
+    /// opens a window, keyboard hooks, or the microphone. `hex serve
+    /// devices` lists the Paired devices and `hex serve revoke <name>` ends
+    /// one's Pairing.
     #[command(args_conflicts_with_subcommands = true)]
     Serve {
         #[command(subcommand)]

@@ -103,6 +103,9 @@ rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "
 ring = "0.17.14"
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std"] }
 spake2 = "0.4.0"
+# `hex serve` advertises itself and devices find it on the local network
+# over mDNS/DNS-SD (`_hex._tcp`; docs/research/local-network-discovery.md).
+mdns-sd = { version = "0.23.1", default-features = false }
 rquickjs = { version = "0.14.0", default-features = false, features = ["std", "loader"] }
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp3"] }
 rubato = "5.0.1"
