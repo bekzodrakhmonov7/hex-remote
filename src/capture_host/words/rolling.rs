@@ -206,6 +206,12 @@ impl Rolling {
         }
     }
 
+    /// [`Self::finish`] within this capture's own Stop budget.
+    fn finish_at_stop(self) -> Option<TranscriptData> {
+        let budget = self.stop_budget;
+        self.finish(budget)
+    }
+
     fn finish(mut self, budget: Duration) -> Option<TranscriptData> {
         if self.failed || self.cancel.is_cancelled() || self.submitted == 0 {
             return None;
@@ -248,10 +254,7 @@ impl Finished {
         let rolling = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(rolling) = rolling
             && ready(&rolling)
-            && let Some(transcript) = {
-                let budget = rolling.stop_budget;
-                rolling.finish(budget)
-            }
+            && let Some(transcript) = rolling.finish_at_stop()
         {
             return Ok(Some(transcript));
         }

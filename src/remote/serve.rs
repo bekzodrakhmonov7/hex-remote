@@ -536,36 +536,34 @@ fn transcribe(state: &State, body: &[u8]) -> Reply {
 /// Transcribes one meeting chunk with the Server-wide model, in memory, as
 /// background work ([`in_background`]).
 fn transcribe_meeting(state: &State, body: &[u8]) -> Reply {
-    in_background(state, body, "meeting audio", |model, clip| {
+    let heard = in_background(state, body, "meeting audio", |model, clip| {
         model
             .transcribe_segments(clip)
             .map_err(|error| format!("{error:#}"))
-    })
-    .map_or_else(
-        |refusal| refusal,
-        |(transcript, _)| Reply::json(&transcript),
-    )
+    });
+    match heard {
+        Ok((transcript, _)) => Reply::json(&transcript),
+        Err(refusal) => refusal,
+    }
 }
 
 /// Transcribes one piece of an Annotate capture with the Server-wide model
 /// and its own word timings, in memory, as background work
 /// ([`in_background`]).
 fn transcribe_words(state: &State, body: &[u8]) -> Reply {
-    in_background(
+    let heard = in_background(
         state,
         body,
         "Annotate audio",
         crate::transcription::engine::transcribe_clip_timed,
-    )
-    .map_or_else(
-        |refusal| refusal,
-        |(transcript, selection)| {
-            Reply::json(&Words {
-                transcript,
-                model: Some(selection.model.as_str().to_owned()),
-            })
-        },
-    )
+    );
+    match heard {
+        Ok((transcript, selection)) => Reply::json(&Words {
+            transcript,
+            model: Some(selection.model.as_str().to_owned()),
+        }),
+        Err(refusal) => refusal,
+    }
 }
 
 /// Transcribes `body`'s clip with `hear` on the Server-wide model, in
