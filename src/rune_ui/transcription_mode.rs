@@ -20,7 +20,7 @@ use super::general::pick_select;
 use super::icons::{GLOBE, TERMINAL};
 use super::lists::{Tone, error_panel, row_button};
 use super::remote_onboarding::{SERVE_COMMAND, restart_listener, save_pairing};
-use super::{Modal, Ui, picker, remote_onboarding, server_unreachable};
+use super::{Modal, Ui, picker, remote_onboarding, server_discovery, server_unreachable};
 use crate::app_settings::{RemoteServer, TranscriptionMode};
 use crate::desktop::i18n::{tr, tr_fill};
 
@@ -409,7 +409,7 @@ fn pair_panel(ui: &Ui, p: Paint) -> El {
             .on_submit(pair)
             .build(p.k)
             .key("transcription-server-address"),
-        super::server_discovery::list(ui, p, "transcription-found-servers", |_| {}),
+        server_discovery::list(ui, p, "transcription-found-servers", |_| {}),
         TextInput::new(&setup.code)
             .placeholder("123 456")
             .label(tr("Pairing code"))
@@ -480,7 +480,7 @@ pub(super) fn fixture_pairing(ui: &mut Ui) {
     ui.settings.remote_server = None;
     ui.picker.installed = Some(Vec::new());
     choose(ui, TranscriptionMode::Remote);
-    super::server_discovery::fixture(ui, Some(vec![super::server_discovery::studio()]));
+    server_discovery::fixture(ui, Some(vec![server_discovery::studio()]));
     ui.remote_setup.address = TextEdit::new("studio.local".to_owned());
     ui.remote_setup.code = TextEdit::new("482 913".to_owned());
 }

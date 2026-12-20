@@ -42,7 +42,7 @@ pub(super) struct RemoteSetup {
     /// The guide's command was just copied.
     copied: bool,
     /// Servers found on the local network, while a screen asks for one.
-    pub(super) discovery: super::server_discovery::Discovery,
+    pub(super) discovery: server_discovery::Discovery,
 }
 
 impl Default for RemoteSetup {

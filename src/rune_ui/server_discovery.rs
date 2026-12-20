@@ -77,7 +77,7 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
 /// runs after a pick filled in the address.
 pub(super) fn list(ui: &Ui, p: Paint, key: &str, picked: fn(&mut Ui)) -> El {
     let discovery = &ui.remote_setup.discovery;
-    let mut section = col()
+    let section = col()
         .key(key)
         .w(METRICS.reading_w)
         .gap(METRICS.label_gap)
@@ -122,8 +122,7 @@ pub(super) fn list(ui: &Ui, p: Paint, key: &str, picked: fn(&mut Ui)) -> El {
             )
         })
         .collect();
-    section = section.child(card(p, "servers", rows).w_full());
-    section
+    section.child(card(p, "servers", rows).w_full())
 }
 
 /// A fixture's search: `servers` found, or with `None` a search that
