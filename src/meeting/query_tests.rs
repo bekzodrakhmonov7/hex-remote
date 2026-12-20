@@ -1052,3 +1052,44 @@ fn imported_meetings_render_speaker_consistently_across_export_query_chapters_an
 
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// A recording the retired SSH Remote meetings lab sent away keeps its
+/// `remote_transcription` flag: it still opens and reads as any other.
+#[test]
+fn a_meeting_the_retired_remote_lab_transcribed_still_reads() {
+    let root = std::env::temp_dir().join(format!("hex-retired-remote-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let dir = root.join(WEEKLY);
+    fs::create_dir_all(&dir).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixtures().join(WEEKLY).join("manifest.json")).unwrap())
+            .unwrap();
+    manifest["remote_transcription"] = true.into();
+    for file in ["active.lock", "transcript.md", "transcript.ndjson"] {
+        fs::copy(fixtures().join(WEEKLY).join(file), dir.join(file)).unwrap();
+    }
+    fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+
+    let read = crate::meeting::read_manifest(&dir).unwrap();
+    assert!(read.remote_transcription, "the flag stays readable");
+    let flagged = Library::new(&root);
+    let listed = list(&flagged, true);
+    assert!(
+        listed.contains("\"Weekly sync\"") && listed.contains("complete · final transcript"),
+        "{listed}"
+    );
+    let query = TranscriptQuery {
+        meeting_id: WEEKLY.into(),
+        start: None,
+        end: None,
+        speaker: None,
+        max_chars: 20_000,
+        cursor: None,
+    };
+    assert_eq!(
+        flagged.transcript(&query, NOW).unwrap(),
+        transcript(WEEKLY, |_| {}),
+        "it reads exactly as before the lab retired"
+    );
+    let _ = fs::remove_dir_all(&root);
+}

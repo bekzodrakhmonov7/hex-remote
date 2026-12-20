@@ -190,6 +190,26 @@ fn an_old_lab_key_alone_is_saved_under_its_new_name() {
     assert_eq!(saved["labs"]["vocabulary_spellings"], json!(true));
 }
 
+/// The SSH Remote meetings lab retired into Remote mode: an old file naming
+/// it loads cleanly and stays Local until the person pairs a server.
+#[test]
+fn a_retired_remote_meetings_switch_loads_cleanly_without_backup() {
+    for raw in [
+        br#"{"labs":{"remote_meetings":true}}"#.as_slice(),
+        br#"{"labs":{"remote_meetings":false}}"#.as_slice(),
+    ] {
+        let file = SettingsFile::new(raw);
+        let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+        assert!(issue.is_none(), "the retired lab must load cleanly");
+        assert!(file.backups().is_empty(), "nothing to back up");
+        assert_eq!(
+            settings.transcription_mode,
+            crate::app_settings::TranscriptionMode::Local,
+            "the retired lab never turns on Remote mode by itself"
+        );
+    }
+}
+
 #[test]
 fn a_retired_playground_switch_loads_cleanly_without_backup() {
     for raw in [

@@ -299,7 +299,8 @@ pub(super) fn recover(id: &str) -> Result<Option<MeetingManifest>> {
     if !wants_recovery(&directory, &manifest) {
         return Ok(None);
     }
-    // Never replay an upload unattended or fall back to a local model after a crash.
+    // A recording the retired SSH lab was sending away is never transcribed
+    // unattended after a crash: Transcribe again retries it on request.
     if manifest.remote_transcription {
         recover_timeline(&directory, &mut manifest)?;
         manifest.status = MeetingStatus::Failed;

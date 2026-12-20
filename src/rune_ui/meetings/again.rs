@@ -41,18 +41,10 @@ pub(super) fn menu_items(
     // A failed meeting's saved audio can run again too, as its retry; only
     // a finished one has a transcript to restore.
     let finished = meeting.status == Status::Complete;
-    let remote = meeting.remote_transcription;
     // The Remote server hears it in the Server-wide model's language.
     let pick_language =
-        !remote && ui.settings.transcription_mode != crate::app_settings::TranscriptionMode::Remote;
-    let enabled = if remote {
-        ui.platform.caps.meetings
-            && !finished
-            && crate::labs::Feature::RemoteMeetings.on(&ui.settings)
-    } else {
-        offered(ui)
-    };
-    if !enabled
+        ui.settings.transcription_mode != crate::app_settings::TranscriptionMode::Remote;
+    if !offered(ui)
         || !(finished || meeting.status == Status::Failed)
         || meeting.notes_running
         || running(meeting)
@@ -154,15 +146,11 @@ fn progress(p: Paint, meeting: &Meeting, done_ms: u64, total_ms: u64) -> El {
         .center_y()
         .child(Loader::new().build(p.k))
         .child(
-            text(if meeting.remote_transcription {
-                tr("Transcribing…").to_owned()
-            } else {
-                tr_fill("Transcribing again… {}%", &percent.to_string())
-            })
-            .key("again-progress")
-            .font(DESCRIPTION)
-            .color(p.faint())
-            .grow(1.0),
+            text(tr_fill("Transcribing again… {}%", &percent.to_string()))
+                .key("again-progress")
+                .font(DESCRIPTION)
+                .color(p.faint())
+                .grow(1.0),
         )
         .child(button(
             p,

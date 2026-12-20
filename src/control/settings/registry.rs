@@ -1093,11 +1093,6 @@ pub(super) const KEYS: &[Key] = &[
         "Labs: meetings.hotkey starts a meeting recording when idle and stops the active one when recording",
     ),
     key(
-        "labs.remote_meetings",
-        Kind::Bool,
-        "Labs: send new meeting recordings to the SSH host hex-meetings for transcription after stopping",
-    ),
-    key(
         "labs.meeting_retranscribe",
         Kind::Bool,
         "Labs: a finished meeting's saved audio can be transcribed again in another language, keeping the old transcript to restore (hex meetings retranscribe)",

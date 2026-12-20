@@ -509,6 +509,16 @@ mod tests {
     }
 
     #[test]
+    fn retired_remote_meetings_points_to_remote_mode() {
+        let error = resolve("remote-meetings", |_| true)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Remote mode"), "{error}");
+        assert!(error.contains("transcription_mode remote"), "{error}");
+        assert_eq!(Feature::from_name("remote-meetings"), None);
+    }
+
+    #[test]
     fn every_feature_is_off_by_default_and_round_trips() {
         let mut settings = AppSettings::default();
         for feature in Feature::ALL {

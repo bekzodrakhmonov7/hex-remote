@@ -124,7 +124,6 @@ impl Feature {
             Self::AirpodsStereo => "Keep AirPods in stereo",
             Self::MeetingLifecycleEvents => "Meeting events for other apps",
             Self::MeetingTags => "Meeting tags",
-            Self::RemoteMeetings => "Remote meeting transcription",
             Self::MeetingRetranscribe => "Transcribe meetings again",
             Self::SpeakerDiarization => "Speaker diarization",
             Self::HorizonTyping => "Type into Omnissa Horizon",
@@ -485,9 +484,6 @@ impl Feature {
             }
             Self::MeetingTags => {
                 "Tag recordings with your own labels, filter the list by tag, and keep tags in the exported Markdown"
-            }
-            Self::RemoteMeetings => {
-                "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription"
             }
             Self::MeetingRetranscribe => {
                 "Run a finished meeting's saved audio again in another language, keeping the old transcript to restore"

@@ -6,8 +6,6 @@
 /// Columns: Polish, Chinese (Simplified), Japanese, German, Spanish, Ukrainian.
 #[rustfmt::skip]
 pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
-    ("Send microphone and system audio to hex-meetings over SSH after recording, without live transcription", ["Po nagraniu wyślij dźwięk mikrofonu i systemu do hex-meetings przez SSH, bez transkrypcji na żywo", "录制结束后通过 SSH 将麦克风和系统音频发送到 hex-meetings，不实时转写", "録音後にマイクとシステムの音声を SSH で hex-meetings に送信し、リアルタイムの文字起こしは行わない", "Mikrofon- und Systemton nach der Aufnahme per SSH an hex-meetings senden, ohne Live-Transkription", "Enviar el audio del micrófono y del sistema a hex-meetings por SSH al terminar de grabar, sin transcripción en directo", "Після запису надсилати звук мікрофона й системи до hex-meetings через SSH без транскрипції наживо"]),
-    ("Remote meeting transcription", ["Zdalna transkrypcja spotkań", "远程会议转写", "会議のリモート文字起こし", "Meetings auf einem Server transkribieren", "Transcripción remota de reuniones", "Віддалена транскрипція зустрічей"]),
     ("Transcribe meetings again", ["Ponowna transkrypcja spotkań", "重新转写会议", "会議をもう一度文字起こし", "Meetings erneut transkribieren", "Volver a transcribir reuniones", "Повторне розпізнавання зустрічей"]),
     ("Run a finished meeting's saved audio again in another language, keeping the old transcript to restore", ["Przetwórz zapisane audio zakończonego spotkania ponownie w innym języku, zachowując starą transkrypcję do przywrócenia", "用另一种语言重新转写已结束会议保存的音频，并保留旧转写以便恢复", "終了した会議の保存済み音声を別の言語でもう一度文字起こしし、元の文字起こしは復元用に残します", "Die gespeicherte Audioaufnahme eines beendeten Meetings in einer anderen Sprache erneut transkribieren und das alte Transkript zum Wiederherstellen behalten", "Vuelve a procesar el audio guardado de una reunión terminada en otro idioma y conserva la transcripción anterior para restaurarla", "Повторно обробіть збережене аудіо завершеної зустрічі іншою мовою, зберігши старий транскрипт для відновлення"]),
     ("Transcribe again…", ["Transkrybuj ponownie…", "重新转写…", "もう一度文字起こし…", "Erneut transkribieren …", "Volver a transcribir…", "Розпізнати знову…"]),
@@ -19,14 +17,6 @@ pub(super) const TRANSLATIONS: &[(&str, [&str; 6])] = &[
 ];
 
 pub(super) const FRENCH: &[(&str, &str)] = &[
-    (
-        "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription",
-        "Envoyer le son du micro et du système à hex-meetings par SSH après l’enregistrement, sans transcription en direct",
-    ),
-    (
-        "Remote meeting transcription",
-        "Transcription à distance des réunions",
-    ),
     ("Transcribe meetings again", "Retranscrire les réunions"),
     (
         "Run a finished meeting's saved audio again in another language, keeping the old transcript to restore",
@@ -53,14 +43,6 @@ pub(super) const FRENCH: &[(&str, &str)] = &[
 ];
 
 pub(super) const PORTUGUESE: &[(&str, &str)] = &[
-    (
-        "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription",
-        "Enviar o áudio do microfone e do sistema para hex-meetings via SSH após a gravação, sem transcrição ao vivo",
-    ),
-    (
-        "Remote meeting transcription",
-        "Transcrição remota de reuniões",
-    ),
     ("Transcribe meetings again", "Transcrever reuniões de novo"),
     (
         "Run a finished meeting's saved audio again in another language, keeping the old transcript to restore",
@@ -87,14 +69,6 @@ pub(super) const PORTUGUESE: &[(&str, &str)] = &[
 ];
 
 pub(super) const RUSSIAN: &[(&str, &str)] = &[
-    (
-        "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription",
-        "После записи отправлять звук микрофона и системы на hex-meetings по SSH без расшифровки в реальном времени",
-    ),
-    (
-        "Remote meeting transcription",
-        "Расшифровка встреч на сервере",
-    ),
     (
         "Transcribe meetings again",
         "Повторное распознавание встреч",
@@ -124,14 +98,6 @@ pub(super) const RUSSIAN: &[(&str, &str)] = &[
 ];
 
 pub(super) const HUNGARIAN: &[(&str, &str)] = &[
-    (
-        "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription",
-        "A mikrofon és a rendszer hangjának küldése felvétel után SSH-n a hex-meetings gépre, élő átírás nélkül",
-    ),
-    (
-        "Remote meeting transcription",
-        "Értekezletek távoli átírása",
-    ),
     ("Transcribe meetings again", "Megbeszélések újbóli átírása"),
     (
         "Run a finished meeting's saved audio again in another language, keeping the old transcript to restore",
@@ -155,14 +121,6 @@ pub(super) const HUNGARIAN: &[(&str, &str)] = &[
 ];
 
 pub(super) const TURKISH: &[(&str, &str)] = &[
-    (
-        "Send microphone and system audio to hex-meetings over SSH after recording, without live transcription",
-        "Kayıttan sonra mikrofon ve sistem sesini canlı yazıya dökmeden SSH ile hex-meetings sunucusuna gönder",
-    ),
-    (
-        "Remote meeting transcription",
-        "Toplantıları uzaktan yazıya dök",
-    ),
     (
         "Transcribe meetings again",
         "Toplantıları yeniden yazıya dök",

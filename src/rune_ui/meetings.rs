@@ -168,7 +168,6 @@ pub(super) struct Meeting {
     pub(super) folder: std::path::PathBuf,
     pub(super) error: Option<String>,
     /// True while at least one recorded audio track is still saved on disk.
-    pub(super) remote_transcription: bool,
     pub(super) has_saved_audio: bool,
     pub(super) export_error: Option<String>,
     pub(super) notes_error: Option<String>,
