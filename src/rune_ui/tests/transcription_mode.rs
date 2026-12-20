@@ -38,6 +38,15 @@ fn mode(rt: &Runtime<Ui>) -> TranscriptionMode {
     rt.state.settings.transcription_mode
 }
 
+/// The server the fixtures pair with.
+fn studio() -> crate::app_settings::RemoteServer {
+    crate::app_settings::RemoteServer {
+        address: "studio.local:7323".into(),
+        name: "Studio".into(),
+        fingerprint: "00".repeat(32),
+    }
+}
+
 /// General in Local mode with Studio still paired and a Model here.
 fn local_with_server() -> Runtime<Ui> {
     let mut rt = runtime("transcription-remote", true, TALL_SIZE);
@@ -141,11 +150,7 @@ fn local_to_remote_without_a_server_pairs_first() {
 
     tap(&mut rt, "transcription-pair-confirm");
     assert!(shows(&rt, "Pairing…"));
-    let server = crate::app_settings::RemoteServer {
-        address: "studio.local:7323".into(),
-        name: "Studio".into(),
-        fingerprint: "00".repeat(32),
-    };
+    let server = studio();
     crate::rune_ui::remote_onboarding::paired(&mut rt.state, server.clone());
     settle(&mut rt);
     assert!(rt.state.modal.is_none());
@@ -162,11 +167,7 @@ fn cancelling_pairing_drops_its_answer() {
     tap(&mut rt, "transcription-cancel");
     assert!(rt.state.modal.is_none());
     assert!(!rt.state.remote_setup.pairing());
-    let server = crate::app_settings::RemoteServer {
-        address: "studio.local:7323".into(),
-        name: "Studio".into(),
-        fingerprint: "00".repeat(32),
-    };
+    let server = studio();
     crate::rune_ui::remote_onboarding::paired(&mut rt.state, server);
     assert_eq!(mode(&rt), TranscriptionMode::Local);
     assert_eq!(rt.state.settings.remote_server, None);

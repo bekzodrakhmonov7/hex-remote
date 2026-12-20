@@ -99,12 +99,16 @@ fn open_pairing(ui: &mut Ui) {
     ui.open_modal(Modal::Transcription(Sheet::Pair));
 }
 
-fn pair(ui: &mut Ui, _: &mut Tx) {
+/// Whether both the server's address and its pairing code are entered.
+fn entered(ui: &Ui) -> bool {
     let setup = &ui.remote_setup;
-    if setup.address.text.trim().is_empty() || setup.code.text.trim().is_empty() {
-        return;
+    !setup.address.text.trim().is_empty() && !setup.code.text.trim().is_empty()
+}
+
+fn pair(ui: &mut Ui, _: &mut Tx) {
+    if entered(ui) {
+        remote_onboarding::pair(ui);
     }
-    remote_onboarding::pair(ui);
 }
 
 fn confirm_local(ui: &mut Ui, _: &mut Tx) {
@@ -385,7 +389,6 @@ fn confirm_local_panel(ui: &Ui, p: Paint) -> El {
 fn pair_panel(ui: &Ui, p: Paint) -> El {
     let setup = &ui.remote_setup;
     let pairing = setup.pairing();
-    let entered = !setup.address.text.trim().is_empty() && !setup.code.text.trim().is_empty();
     let mut body = vec![
         note(
             "transcription-pair-guide",
@@ -443,7 +446,7 @@ fn pair_panel(ui: &Ui, p: Paint) -> El {
                 "transcription-pair-confirm",
                 label,
                 ButtonKind::Primary,
-                entered && !pairing,
+                entered(ui) && !pairing,
                 pair,
             )
             .default_button(),
