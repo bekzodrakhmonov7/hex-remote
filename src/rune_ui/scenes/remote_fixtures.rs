@@ -4,8 +4,9 @@
 
 use super::super::server_unreachable::{self, Step};
 use super::super::{Pane, Ui};
-use super::super::{remote_onboarding, server_models};
+use super::super::{remote_onboarding, server_models, transcription_mode};
 use super::portal_fixture;
+use crate::app_settings::TranscriptionMode;
 use crate::desktop::host::ListenerStatus;
 use crate::desktop::onboarding::Step as TourStep;
 
@@ -42,6 +43,29 @@ pub(in crate::rune_ui) fn models_row(ui: &mut Ui) {
 pub(in crate::rune_ui) fn models_picker(ui: &mut Ui) {
     models_row(ui);
     server_models::fixture(ui, true);
+}
+
+/// General in Remote mode, Studio paired and a Model still on this device:
+/// the Transcription row with Forget this server and Delete local models.
+pub(in crate::rune_ui) fn transcription_remote(ui: &mut Ui) {
+    models_row(ui);
+    transcription_mode::fixture(ui, TranscriptionMode::Remote);
+}
+
+/// On my server picked in Settings with no server paired: the Pair sheet.
+pub(in crate::rune_ui) fn transcription_pair(ui: &mut Ui) {
+    *ui = portal_fixture();
+    ui.pane = Pane::General;
+    transcription_mode::fixture_pairing(ui);
+}
+
+/// On this device picked in Remote mode: the confirmation naming the size.
+pub(in crate::rune_ui) fn transcription_local(ui: &mut Ui) {
+    *ui = portal_fixture();
+    ui.pane = Pane::General;
+    transcription_mode::fixture(ui, TranscriptionMode::Remote);
+    ui.picker.installed = Some(Vec::new());
+    transcription_mode::fixture_confirm_local(ui);
 }
 
 /// A new install's first screen: "On this device" or "On my server".

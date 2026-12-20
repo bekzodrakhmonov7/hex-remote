@@ -30,7 +30,7 @@ fn downloads(rt: &Runtime<Ui>) -> Vec<&Request> {
 }
 
 /// Whether a text field in `rt`'s accessibility tree is named `name`.
-fn names_a_field(rt: &Runtime<Ui>, name: &str) -> bool {
+pub(super) fn names_a_field(rt: &Runtime<Ui>, name: &str) -> bool {
     fn walk(node: &serde_json::Value, name: &str) -> bool {
         (node["role"] == "text-input" && node["name"] == name)
             || node["children"]

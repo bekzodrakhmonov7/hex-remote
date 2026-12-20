@@ -23,6 +23,8 @@ pub(crate) enum Modal {
     ServerUnreachable,
     /// Remote mode's speech model: the paired server's Models.
     ServerModels,
+    /// General's Transcription row: Pairing, or switching to Local.
+    Transcription(super::transcription_mode::Sheet),
 }
 
 /// The open modal sheet's scrim and panel, onto the window's `layer`.
@@ -41,6 +43,9 @@ pub(super) fn modal_layers(ui: &Ui, p: Paint, cx: &mut Cx<Ui>, layer: &mut Vec<E
         Some(Modal::RoutingRules) => layer.extend(super::scrawl::routing_rules::modal(ui, p)),
         Some(Modal::ServerUnreachable) => layer.extend(super::server_unreachable::modal(ui, p)),
         Some(Modal::ServerModels) => layer.extend(super::server_models::modal(ui, p)),
+        Some(Modal::Transcription(sheet)) => {
+            layer.extend(super::transcription_mode::modal(ui, p, sheet));
+        }
         None => {}
     }
 }

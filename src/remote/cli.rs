@@ -143,7 +143,7 @@ pub(crate) fn revoke(name: &str) -> Result<()> {
 /// from settings.json, so status reads "No server paired".
 pub(crate) fn forget() -> Result<()> {
     let before = AppSettings::load()?;
-    super::forget(&before, &Credentials::default_path()?, |after| {
+    super::forget_this_device(&before, |after| {
         before
             .update(after)
             .map(drop)

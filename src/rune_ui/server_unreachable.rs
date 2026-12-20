@@ -168,10 +168,11 @@ fn local_download_bytes(ui: &Ui) -> u64 {
 }
 
 /// Confirmed: Transcription becomes Local, and only now the selected model
-/// downloads. The listener restarts on it once it is ready.
-fn use_local(ui: &mut Ui, tx: &mut Tx) {
+/// downloads. The listener restarts on it once it is ready. False when the
+/// settings didn't save, so nothing downloads.
+pub(super) fn switch_to_local(ui: &mut Ui) -> bool {
     if !ui.update(|settings| settings.transcription_mode = TranscriptionMode::Local) {
-        return;
+        return false;
     }
     let selection = ui.settings.transcription.clone();
     ui.send(Request::Desktop(DesktopAction::StopListening));
@@ -180,7 +181,13 @@ fn use_local(ui: &mut Ui, tx: &mut Tx) {
         language: selection.language,
     });
     ui.send(Request::Desktop(DesktopAction::StartListening));
-    open_settings(ui, tx);
+    true
+}
+
+fn use_local(ui: &mut Ui, tx: &mut Tx) {
+    if switch_to_local(ui) {
+        open_settings(ui, tx);
+    }
 }
 
 fn model_name(ui: &Ui) -> String {
@@ -265,10 +272,12 @@ fn choose(ui: &Ui, p: Paint) -> El {
     )
 }
 
-fn confirm_local(ui: &Ui, p: Paint) -> El {
+/// Switching to Local's confirmation: what downloads, with its size, and
+/// the confirm button's label, which names the size too.
+pub(super) fn local_confirmation(ui: &Ui) -> (String, String) {
     let bytes = local_download_bytes(ui);
     let model = model_name(ui);
-    let (copy, confirm) = if bytes > 0 {
+    if bytes > 0 {
         let size = super::picker::bytes_label(bytes);
         (
             tr_named(
@@ -285,7 +294,11 @@ fn confirm_local(ui: &Ui, p: Paint) -> El {
             ),
             tr("Use local").to_owned(),
         )
-    };
+    }
+}
+
+fn confirm_local(ui: &Ui, p: Paint) -> El {
+    let (copy, confirm) = local_confirmation(ui);
     modal_panel(
         p,
         "server-unreachable-dialog",

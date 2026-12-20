@@ -90,6 +90,7 @@ pub(super) fn entries(
             super::local_ocr::FRENCH,
             super::remote_mode::FRENCH,
             super::remote_onboarding::FRENCH,
+            super::transcription_mode::FRENCH,
         ],
         Language::Portuguese => &[
             PORTUGUESE,
@@ -158,6 +159,7 @@ pub(super) fn entries(
             super::local_ocr::PORTUGUESE,
             super::remote_mode::PORTUGUESE,
             super::remote_onboarding::PORTUGUESE,
+            super::transcription_mode::PORTUGUESE,
         ],
         Language::Russian => &[
             RUSSIAN,
@@ -226,6 +228,7 @@ pub(super) fn entries(
             super::local_ocr::RUSSIAN,
             super::remote_mode::RUSSIAN,
             super::remote_onboarding::RUSSIAN,
+            super::transcription_mode::RUSSIAN,
         ],
         Language::Hungarian => &[
             HUNGARIAN,
@@ -294,6 +297,7 @@ pub(super) fn entries(
             super::local_ocr::HUNGARIAN,
             super::remote_mode::HUNGARIAN,
             super::remote_onboarding::HUNGARIAN,
+            super::transcription_mode::HUNGARIAN,
         ],
         Language::Turkish => &[
             TURKISH,
@@ -362,6 +366,7 @@ pub(super) fn entries(
             super::local_ocr::TURKISH,
             super::remote_mode::TURKISH,
             super::remote_onboarding::TURKISH,
+            super::transcription_mode::TURKISH,
         ],
     };
 

@@ -25,12 +25,14 @@ use crate::desktop::i18n::{tr, tr_fill};
 use crate::desktop::onboarding::{Input, Step};
 
 /// What the server runs, as the guide shows and copies it.
-const SERVE_COMMAND: &str = "hex serve";
+pub(super) const SERVE_COMMAND: &str = "hex serve";
 
 /// The Remote steps' own state while the tour shows them.
 pub(super) struct RemoteSetup {
     pub(super) address: TextEdit,
     pub(super) code: TextEdit,
+    /// Settings › General's Transcription row while it asks or pairs.
+    pub(super) row: super::transcription_mode::RowActions,
     /// Pairing under way, off the window's thread.
     pairing: Option<Receiver<Result<RemoteServer, String>>>,
     /// A fixture's Pairing, shown under way and never sent.
@@ -46,6 +48,7 @@ impl Default for RemoteSetup {
         Self {
             address: TextEdit::new(String::new()),
             code: TextEdit::new(String::new()),
+            row: Default::default(),
             pairing: None,
             fixture_pairing: false,
             error: None,
@@ -55,12 +58,12 @@ impl Default for RemoteSetup {
 }
 
 impl RemoteSetup {
-    fn pairing(&self) -> bool {
+    pub(super) fn pairing(&self) -> bool {
         self.pairing.is_some() || self.fixture_pairing
     }
 
     /// Drops a Pairing under way and the last one's error.
-    fn cancel_pairing(&mut self) {
+    pub(super) fn cancel_pairing(&mut self) {
         self.pairing = None;
         self.fixture_pairing = false;
         self.error = None;
@@ -108,14 +111,14 @@ pub(super) fn set_mode(ui: &mut Ui, mode: TranscriptionMode) {
     }
 }
 
-fn restart_listener(ui: &mut Ui) {
+pub(super) fn restart_listener(ui: &mut Ui) {
     ui.send(Request::Desktop(DesktopAction::StopListening));
     ui.send(Request::Desktop(DesktopAction::StartListening));
 }
 
-/// The tour's [`Effect::Pair`](crate::desktop::onboarding::Effect): pairs
-/// with the address and code entered, off the window's thread. A fixture
-/// only shows it under way.
+/// The tour's [`Effect::Pair`](crate::desktop::onboarding::Effect), and
+/// Settings' Pair: pairs with the address and code entered, off the
+/// window's thread. A fixture only shows it under way.
 pub(super) fn pair(ui: &mut Ui) {
     if ui.remote_setup.pairing() {
         return;
@@ -146,24 +149,32 @@ pub(super) fn pair(ui: &mut Ui) {
     }
 }
 
-/// Pairing succeeded: this device saves the server, transcribes there from
-/// now on, and the tour moves on. Only the code step takes it.
+/// Pairing succeeded: the tour moves on, or Settings' Pair sheet closes.
+/// Only the code step and the open sheet take it.
 pub(super) fn paired(ui: &mut Ui, server: RemoteServer) {
     ui.remote_setup.fixture_pairing = false;
-    if step(ui) != Some(Step::RemoteCode) {
-        return;
+    if super::transcription_mode::pairing(ui) {
+        return super::transcription_mode::paired(ui, server);
     }
+    if step(ui) == Some(Step::RemoteCode) && save_pairing(ui, server) {
+        input(ui, Input::Paired);
+    }
+}
+
+/// Saves the server Pairing gave, so this device transcribes there from now
+/// on. False, with the reason shown, when settings didn't save.
+pub(super) fn save_pairing(ui: &mut Ui, server: RemoteServer) -> bool {
     let saved = ui.update(|settings| {
         settings.transcription_mode = TranscriptionMode::Remote;
         settings.remote_server = Some(server);
     });
     if !saved {
         ui.remote_setup.error = ui.error.take();
-        return;
+        return false;
     }
     ui.remote_setup.code = TextEdit::new(String::new());
     restart_listener(ui);
-    input(ui, Input::Paired);
+    true
 }
 
 /// Takes Pairing's answer, and opens the story once the tour reaches its

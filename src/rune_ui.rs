@@ -118,6 +118,7 @@ mod sidebar_update;
 mod sidebar_v2;
 mod sound_sets;
 mod speech_model;
+mod transcription_mode;
 pub(crate) mod translate;
 pub(crate) mod vocabulary;
 mod whats_new;
@@ -1165,6 +1166,7 @@ impl Ui {
             | Modal::AgentSetup
             | Modal::ServerUnreachable
             | Modal::ServerModels => {}
+            Modal::Transcription(_) => transcription_mode::on_close(self),
             #[cfg(hex_capture)]
             Modal::RoutingRules => scrawl::routing_rules::on_close(self),
         }

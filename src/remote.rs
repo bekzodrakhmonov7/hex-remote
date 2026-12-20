@@ -134,6 +134,14 @@ pub(crate) fn forget(
     client::Credentials::forget(key_path)
 }
 
+/// [`forget`] with this device's own key file.
+pub(crate) fn forget_this_device(
+    settings: &AppSettings,
+    save: impl FnOnce(&AppSettings) -> Result<()>,
+) -> Result<()> {
+    forget(settings, &client::Credentials::default_path()?, save)
+}
+
 /// This computer's name, for what a server or device calls itself.
 pub(crate) fn host_name() -> Option<String> {
     #[cfg(unix)]

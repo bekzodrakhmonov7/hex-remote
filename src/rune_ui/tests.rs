@@ -558,6 +558,7 @@ fn the_interface_language_menu_is_system_first_then_alphabetical() {
         .iter()
         .position(|(code, _)| *code == Some("de"))
         .unwrap();
+    scroll_into_view(&mut rt, "interface-language", "general-scroll");
     pick(&mut rt, "interface-language", deutsch);
     assert_eq!(
         rt.state.settings.ui_language.as_deref(),
@@ -4737,6 +4738,7 @@ mod remote_onboarding;
 mod server_models;
 mod server_unreachable;
 mod settings_window;
+mod transcription_mode;
 
 /// Rune hands focus back to a menu's trigger when it closes. A key the
 /// window means for something else must not reach that trigger.

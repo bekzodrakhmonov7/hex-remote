@@ -255,6 +255,21 @@ fn general(ui: &Ui, c: &mut Catalog) {
             .about(tr("Auto only picks from these"))
             .keywords("auto detect spoken languages limit");
     }
+    c.add(g, "transcription-mode", None, tr_both("Transcription"))
+        .keywords("local remote server device on my server on this device");
+    if crate::rune_ui::transcription_mode::shows_server(ui) {
+        c.add(g, "transcription-server", None, tr_both("Paired server"))
+            .keywords("remote pair pairing forget hex serve");
+    }
+    if crate::rune_ui::transcription_mode::local_models(ui).is_some() {
+        c.add(
+            g,
+            "transcription-local-models",
+            None,
+            tr_both("Local models"),
+        )
+        .keywords("delete remove disk space downloaded models");
+    }
     c.add(g, "transcription", None, tr_both("Speech model"))
         .keywords("model whisper parakeet transcription engine download");
     c.add(

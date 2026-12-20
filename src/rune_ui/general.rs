@@ -49,8 +49,7 @@ fn basics(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> El {
     card(p, "basics", basics_rows(ui, p, layer))
 }
 
-/// The basics card's rows, which Labs › New settings window spreads over its
-/// groups.
+/// The basics card's rows, which Labs › New settings window spreads over its groups.
 fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     use super::platform_settings::{SIDES, picked_side, side_binding};
     let model = transcription_models::definition(ui.settings.transcription.model);
@@ -150,6 +149,7 @@ fn basics_rows(ui: &Ui, p: Paint, layer: &mut Vec<El>) -> Vec<CardRow> {
     rows.push(language_row(ui, p, layer).into());
     rows.extend(chinese::rows(ui, p, layer));
     rows.extend(my_languages::rows(ui, p, layer));
+    rows.extend(super::transcription_mode::rows(ui, p, layer));
     if super::server_models::remote(ui) {
         return super::server_models::with_general_row(ui, p, rows);
     }
