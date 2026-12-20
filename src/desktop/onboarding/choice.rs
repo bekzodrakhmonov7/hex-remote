@@ -77,7 +77,7 @@ impl Flow {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        ModelProgress, Observation, PermissionState, Practice, SetupItem, SetupStatus,
+        ItemStatus, ModelProgress, Observation, PermissionState, Practice, SetupItem, SetupStatus,
     };
     use super::*;
 
@@ -117,7 +117,7 @@ mod tests {
             "downloaded before the choice: {effects:?}"
         );
         assert_eq!(flow.step(), Step::Choose);
-        assert_eq!(flow.view().model, super::super::ItemStatus::Todo);
+        assert_eq!(flow.view().model, ItemStatus::Todo);
 
         assert_eq!(
             flow.on(Input::Choose(TranscriptionMode::Local)),

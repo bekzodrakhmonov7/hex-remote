@@ -58,6 +58,13 @@ impl RemoteSetup {
     fn pairing(&self) -> bool {
         self.pairing.is_some() || self.fixture_pairing
     }
+
+    /// Drops a Pairing under way and the last one's error.
+    fn cancel_pairing(&mut self) {
+        self.pairing = None;
+        self.fixture_pairing = false;
+        self.error = None;
+    }
 }
 
 /// The tour's step while it is the choice or a Remote step.
@@ -185,9 +192,7 @@ fn choose(mode: TranscriptionMode) -> impl Fn(&mut Ui, &mut Tx) + 'static {
 /// Back to the choice. A Pairing still under way is dropped, so its answer
 /// never changes Transcription mode after the person chose again.
 fn back(ui: &mut Ui, _: &mut Tx) {
-    ui.remote_setup.pairing = None;
-    ui.remote_setup.error = None;
-    ui.remote_setup.fixture_pairing = false;
+    ui.remote_setup.cancel_pairing();
     input(ui, Input::Back);
 }
 

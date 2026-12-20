@@ -14,7 +14,7 @@ use super::Ui;
 use super::platform::{PlatformRequest, PlatformState};
 use crate::app_settings::AppSettings;
 use crate::desktop::onboarding::{
-    Effect, Flow, Input, ItemStatus, ModelProgress, PermissionState, SetupItem, Step,
+    Effect, Flow, Input, ItemStatus, ModelProgress, PermissionState, SetupItem, SetupStatus, Step,
 };
 
 /// How long the ready check shows before setup moves on.
@@ -46,10 +46,7 @@ impl Tour {
     }
 
     /// A first launch at the choice of Transcription mode.
-    pub(super) fn choosing(
-        status: crate::desktop::onboarding::SetupStatus,
-        platform: &PlatformState,
-    ) -> Tour {
+    pub(super) fn choosing(status: SetupStatus, platform: &PlatformState) -> Tour {
         Tour::new(Flow::new(
             Step::Choose,
             status,
@@ -326,7 +323,7 @@ pub(super) enum MacStep {
 /// macOS capabilities.
 pub(super) fn mac_fixture(ui: &mut Ui, state: MacStep) {
     use PermissionState::{NeedsRequest, NeedsRestart, NeedsSettings, Ready};
-    let fresh = crate::desktop::onboarding::SetupStatus {
+    let fresh = SetupStatus {
         microphone: NeedsRequest,
         accessibility: NeedsSettings,
         transcription_model: false,
@@ -334,25 +331,25 @@ pub(super) fn mac_fixture(ui: &mut Ui, state: MacStep) {
     let installed = matches!(state, MacStep::TryIt | MacStep::TryItReopen | MacStep::Done);
     let permissions = match state {
         MacStep::Setup => fresh,
-        MacStep::SetupStale => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupStale => SetupStatus {
             microphone: Ready,
             ..fresh
         },
-        MacStep::SetupDenied => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupDenied => SetupStatus {
             microphone: NeedsSettings,
             ..fresh
         },
-        MacStep::SetupRestart => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupRestart => SetupStatus {
             microphone: Ready,
             accessibility: NeedsRestart,
             ..fresh
         },
-        MacStep::SetupWaiting => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupWaiting => SetupStatus {
             microphone: Ready,
             accessibility: Ready,
             ..fresh
         },
-        _ => crate::desktop::onboarding::SetupStatus {
+        _ => SetupStatus {
             microphone: Ready,
             accessibility: Ready,
             transcription_model: true,

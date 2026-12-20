@@ -6,6 +6,7 @@
 use super::*;
 use crate::app_settings::TranscriptionMode;
 use crate::desktop::onboarding::Step;
+use crate::rune_ui::accessibility_tests::node;
 
 /// The choice, then every Remote step, as scenes.
 pub(super) const SCENES: &[&str] = &[
@@ -51,11 +52,11 @@ fn a_new_install_chooses_before_anything_downloads() {
         "the story waits for the choice"
     );
     assert!(downloads(&rt).is_empty(), "downloaded: {:?}", sent(&rt));
-    let dialog = crate::rune_ui::accessibility_tests::node(&rt, "first-choice");
+    let dialog = node(&rt, "first-choice");
     assert_eq!(dialog["role"], "dialog");
-    let local = crate::rune_ui::accessibility_tests::node(&rt, "choose-local-button");
+    let local = node(&rt, "choose-local-button");
     assert_eq!(local["name"], "On this device");
-    let remote = crate::rune_ui::accessibility_tests::node(&rt, "choose-remote-button");
+    let remote = node(&rt, "choose-remote-button");
     assert_eq!(remote["name"], "On my server");
 
     tap(&mut rt, "choose-local-button");
@@ -106,7 +107,7 @@ fn the_remote_path_downloads_nothing_here() {
 fn back_returns_to_the_choice_from_every_remote_step() {
     for scene in &SCENES[1..] {
         let mut rt = runtime(scene, true, PANE_SIZE);
-        let back = crate::rune_ui::accessibility_tests::node(&rt, "remote-back");
+        let back = node(&rt, "remote-back");
         assert_eq!(back["name"], "Back", "{scene}");
         tap(&mut rt, "remote-back");
         assert_eq!(step(&rt), Some(Step::Choose), "{scene}");
@@ -133,7 +134,7 @@ fn the_address_is_needed_before_the_code() {
 fn pair_pairs_with_the_code_and_says_why_it_could_not() {
     let mut rt = runtime("onboarding-remote-code", true, PANE_SIZE);
     assert!(names_a_field(&rt, "Pairing code"));
-    let pair = crate::rune_ui::accessibility_tests::node(&rt, "remote-pair");
+    let pair = node(&rt, "remote-pair");
     assert_eq!(pair["role"], "default-button", "Pair is the one Primary");
     tap(&mut rt, "remote-pair");
     assert!(
