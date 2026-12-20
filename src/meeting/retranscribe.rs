@@ -15,6 +15,9 @@
 //! transcript in `previous/`, and rewrites the exported Markdown only while
 //! it is still the copy Hex wrote. Restoring swaps the two back.
 //!
+//! In Remote mode the run goes to the paired server, as the final pass
+//! does, in the Server-wide model's language.
+//!
 //! A meeting whose final pass failed has no transcript to replace: a run
 //! publishes its first one, exports the Markdown, and marks it finished,
 //! keeping the live chapters and title (#3817).
@@ -235,6 +238,15 @@ pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
     let (held, manifest) = claim(&root, id, Claim::Run)?;
     if manifest.remote_transcription {
         if !crate::labs::remote_meetings() || manifest.status != MeetingStatus::Failed {
+            return Err(Refusal::Off);
+        }
+        if language.is_some() {
+            return Err(Refusal::Language);
+        }
+    } else if crate::transcription::mode::is_remote() {
+        // The paired server runs it with the Server-wide model and its
+        // language; this device has no model to check.
+        if !available() {
             return Err(Refusal::Off);
         }
         if language.is_some() {

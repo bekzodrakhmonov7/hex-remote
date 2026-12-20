@@ -539,6 +539,20 @@ names what would download and its size; only confirming it switches
 `transcription_mode` to `local` and downloads the selected model, and
 Cancel downloads nothing.
 
+Meetings still record on this device in Remote mode; only their
+transcription moves. Each chunk of a finished meeting track goes to the
+server as 16-bit PCM and comes back with its text and timings, and the
+transcript, Markdown, and notes stay on this device. The server runs meeting
+chunks as background work: a dictation from any Paired device sent before a
+chunk runs comes first, and the chunk is sent again once nothing is ahead of
+it. If the server doesn't answer, the meeting keeps its audio and waits as
+Interrupted, with no error. It is transcribed automatically once the server is
+back (Hex retries every 30 seconds while the server isn't known to be
+unreachable, and again at the next launch). Labs › Transcribe meetings again
+also runs on the server, in the Server-wide model's language. No local model
+is loaded or downloaded for meetings in Remote mode, and nothing falls back
+to one.
+
 In Remote mode, Settings › General's Speech model row and its picker list the
 server's Models (titled "Models on <server>", with how many Paired devices
 share the Server-wide model) instead of this device's catalog. Choosing one

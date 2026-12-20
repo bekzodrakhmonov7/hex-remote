@@ -24,6 +24,7 @@ use super::protocol::{
 use super::server_files::{Devices, Identity};
 use super::server_models::{Catalog, Models, Unchosen};
 use crate::transcription::engine::TranscriptionEngine;
+use crate::transcription::models::TranscriptionSelection;
 
 /// How long a printed pairing code works.
 pub(crate) const CODE_LIFETIME: Duration = Duration::from_secs(10 * 60);
@@ -281,7 +282,9 @@ struct Allowance {
 /// including every request without a device key, is small and quick, so a
 /// stranger can't make the server read a clip's worth.
 fn allowance(state: &State, head: &Request) -> Allowance {
-    if head.method == "POST" && head.path == protocol::TRANSCRIBE && authenticated(state, head) {
+    let carries_clip =
+        [protocol::TRANSCRIBE, protocol::TRANSCRIBE_MEETING].contains(&head.path.as_str());
+    if head.method == "POST" && carries_clip && authenticated(state, head) {
         Allowance {
             bytes: protocol::MAX_CLIP_BYTES,
             deadline: CLIP_DEADLINE,
@@ -450,28 +453,43 @@ fn route(state: &State, request: &Request) -> Reply {
                 .map(|selection| selection.model.as_str().to_owned()),
         }),
         ("POST", protocol::TRANSCRIBE) => transcribe(state, &request.body),
+        ("POST", protocol::TRANSCRIBE_MEETING) => transcribe_meeting(state, &request.body),
         ("GET", protocol::MODELS) => models(state),
         ("POST", protocol::CHOOSE_MODEL) => choose_model(state, &request.body),
         _ => Reply::refuse(404, "not-found", "No such request."),
     }
 }
 
-/// Transcribes one clip with the Server-wide model, in memory: the clip and
-/// its text live only as long as this request, and neither is logged.
-fn transcribe(state: &State, body: &[u8]) -> Reply {
+/// A clip's samples and the Server-wide model to hear it with, or the
+/// refusal.
+fn clip_and_model(state: &State, body: &[u8]) -> Result<(Vec<f32>, TranscriptionSelection), Reply> {
     let Some(clip) = protocol::decode_clip(body) else {
-        return Reply::refuse(400, "bad-request", "That isn't a 16-bit audio clip.");
+        return Err(Reply::refuse(
+            400,
+            "bad-request",
+            "That isn't a 16-bit audio clip.",
+        ));
     };
     let Some(selection) = state
         .engine
         .held_selection()
         .or_else(|| state.models.served())
     else {
-        return Reply::refuse(
+        return Err(Reply::refuse(
             503,
-            "no-model",
+            protocol::NO_MODEL,
             "The Remote server has no speech model ready yet.",
-        );
+        ));
+    };
+    Ok((clip, selection))
+}
+
+/// Transcribes one clip with the Server-wide model, in memory: the clip and
+/// its text live only as long as this request, and neither is logged.
+fn transcribe(state: &State, body: &[u8]) -> Reply {
+    let (clip, selection) = match clip_and_model(state, body) {
+        Ok(clip_and_model) => clip_and_model,
+        Err(refusal) => return refusal,
     };
     let samples = clip.len();
     let started = Instant::now();
@@ -507,8 +525,63 @@ fn transcribe(state: &State, body: &[u8]) -> Reply {
             tracing::warn!(%reason, "hex serve couldn't transcribe a clip");
             Reply::refuse(
                 500,
-                "transcription-failed",
+                protocol::TRANSCRIPTION_FAILED,
                 &format!("The Remote server couldn't transcribe the clip: {reason}"),
+            )
+        }
+    }
+}
+
+/// Transcribes one meeting chunk with the Server-wide model, in memory, as
+/// background work: dictation from any Paired device sent before it runs
+/// comes first, and this chunk is refused as [`protocol::PREEMPTED`] for
+/// its device to send again.
+fn transcribe_meeting(state: &State, body: &[u8]) -> Reply {
+    let (clip, selection) = match clip_and_model(state, body) {
+        Ok(clip_and_model) => clip_and_model,
+        Err(refusal) => return refusal,
+    };
+    let samples = clip.len();
+    let started = Instant::now();
+    let answer = state
+        .engine
+        .background_clip(
+            clip,
+            Box::new(move |model, clip| {
+                let held = crate::transcription::engine::held(model, &selection)
+                    .ok_or_else(|| "the server's speech model changed".to_string())?;
+                crate::transcription::background_priority::at_background_priority(|| {
+                    held.transcribe_segments(clip)
+                })
+                .map_err(|error| format!("{error:#}"))
+            }),
+        )
+        .map_err(|error| format!("{error:#}"))
+        .and_then(|answer| {
+            answer
+                .recv()
+                .map_err(|_| "the transcription engine stopped".to_string())
+        });
+    match answer {
+        Ok(Some(Ok(transcript))) => {
+            tracing::info!(
+                audio_ms = samples / 16,
+                finish_ms = started.elapsed().as_millis() as u64,
+                "hex serve transcribed a meeting chunk"
+            );
+            Reply::json(&transcript)
+        }
+        Ok(None) => Reply::refuse(
+            503,
+            protocol::PREEMPTED,
+            "Dictation came first; send the chunk again.",
+        ),
+        Ok(Some(Err(reason))) | Err(reason) => {
+            tracing::warn!(%reason, "hex serve couldn't transcribe a meeting chunk");
+            Reply::refuse(
+                500,
+                protocol::TRANSCRIPTION_FAILED,
+                &format!("The Remote server couldn't transcribe the meeting audio: {reason}"),
             )
         }
     }

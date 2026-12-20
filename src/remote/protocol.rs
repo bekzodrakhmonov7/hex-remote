@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bump on any change a device or server of the previous version would
 /// misread.
-pub(crate) const PROTOCOL_VERSION: u32 = 2;
+pub(crate) const PROTOCOL_VERSION: u32 = 3;
 pub(crate) const PROTOCOL_HEADER: &str = "Hex-Protocol";
 /// `Authorization: Hex <device id>.<device key>`.
 pub(crate) const AUTHORIZATION_SCHEME: &str = "Hex";
@@ -21,6 +21,18 @@ pub(crate) const HEALTH: &str = "/v1/health";
 /// A whole dictation clip in, its text out. The body is the clip's 16 kHz
 /// mono samples as little-endian 16-bit PCM ([`encode_clip`]).
 pub(crate) const TRANSCRIBE: &str = "/v1/transcribe";
+/// One chunk of a finished meeting track in, as [`TRANSCRIBE`] carries a
+/// clip; its text with segment and word timings out
+/// ([`crate::transcription::transcript::Transcript`]). It gives way to
+/// dictation from every Paired device: one sent first answers 503
+/// [`PREEMPTED`], and the device sends the chunk again.
+pub(crate) const TRANSCRIBE_MEETING: &str = "/v1/transcribe/meeting";
+/// The refusal a meeting chunk gets when dictation came first.
+pub(crate) const PREEMPTED: &str = "preempted";
+/// The refusal of a clip while the server has no speech model ready.
+pub(crate) const NO_MODEL: &str = "no-model";
+/// The refusal of a clip the server's model couldn't transcribe.
+pub(crate) const TRANSCRIPTION_FAILED: &str = "transcription-failed";
 /// The server's Models and the Server-wide model ([`ServerModels`]); a
 /// device asks again while a change is under way to follow its progress.
 pub(crate) const MODELS: &str = "/v1/models";

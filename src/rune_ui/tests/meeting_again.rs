@@ -223,3 +223,29 @@ fn remote_retry_uses_the_remote_lab_without_a_local_language_picker() {
         ))]
     );
 }
+
+#[test]
+fn in_remote_mode_transcribe_again_starts_on_the_server_without_a_language_picker() {
+    let mut rt = window(true, None);
+    rt.state.settings.transcription_mode = crate::app_settings::TranscriptionMode::Remote;
+    rt.state.settings.remote_server = Some(crate::app_settings::RemoteServer {
+        address: "192.0.2.7:7323".into(),
+        name: "Studio".into(),
+        fingerprint: "00".repeat(32),
+    });
+    rt.invalidate();
+    settle(&mut rt);
+    tap(&mut rt, "meeting-more");
+    let item = menu_item(&rt, "meeting-actions", "Transcribe again…");
+    tap(&mut rt, &item);
+    assert_eq!(
+        asked(&rt),
+        [PlatformRequest::Meeting(MeetingRequest::Retranscribe(
+            Request::Start {
+                id: ID.into(),
+                language: None,
+            }
+        ))],
+        "the server runs it in the Server-wide model's language"
+    );
+}

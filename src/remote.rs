@@ -8,8 +8,10 @@
 pub(crate) mod cli;
 mod client;
 #[cfg(test)]
-mod dictation_tests;
+pub(crate) mod dictation_tests;
 pub(crate) mod link;
+#[cfg(test)]
+mod meeting_tests;
 #[cfg(test)]
 mod model_tests;
 mod pairing;
@@ -30,7 +32,7 @@ use color_eyre::eyre::{Result, eyre};
 
 use crate::app_settings::{AppSettings, RemoteServer, TranscriptionMode};
 use crate::transcription::engine::TranscriptionEngine;
-pub(crate) use client::{Connection, unreachable_failure};
+pub(crate) use client::{Connection, MeetingChunk, Refused, unreachable_failure};
 pub(crate) use protocol::{Preparing, ServerModel, ServerModels, Stage};
 
 /// The engine a listener transcribes on in Remote mode, whose every clip the
@@ -43,6 +45,33 @@ pub(crate) fn device_engine(
 ) -> Option<Result<TranscriptionEngine>> {
     (mode == TranscriptionMode::Remote)
         .then(|| connection(server).and_then(TranscriptionEngine::start_remote))
+}
+
+/// Where meeting chunks go in Remote mode: the paired server as settings
+/// last published it; `None` in Local mode, where meetings use a local
+/// model. A meeting never falls back to one in Remote mode.
+pub(crate) fn meeting_connection() -> Option<Result<Connection>> {
+    crate::transcription::mode::is_remote()
+        .then(|| connection(crate::transcription::mode::paired().as_ref()))
+}
+
+/// Why a meeting's transcription stopped: the paired Remote server didn't
+/// answer. The meeting keeps its audio and waits for the server
+/// (`GLOSSARY.md`), rather than failing.
+#[derive(Debug)]
+pub(crate) struct ServerOffline(pub(crate) String);
+
+impl std::fmt::Display for ServerOffline {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ServerOffline {}
+
+/// Whether `error` came from a Remote server that didn't answer.
+pub(crate) fn awaits_server(error: &color_eyre::Report) -> bool {
+    error.chain().any(|cause| cause.is::<ServerOffline>())
 }
 
 /// The paired server and this device's key for it.

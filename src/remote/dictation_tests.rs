@@ -18,13 +18,13 @@ use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection}
 
 /// A server whose fake engine says how many samples it heard and how loud
 /// the loudest was, and keeps every clip it was given for the test to read.
-pub(super) fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
+pub(crate) fn serve(dir: &TempDir) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
     serve_at(dir, "127.0.0.1:0".parse().unwrap())
 }
 
 /// [`serve`] listening at `bind`, so a test can bring a stopped server back
 /// where its devices paired with it.
-pub(super) fn serve_at(
+pub(crate) fn serve_at(
     dir: &TempDir,
     bind: std::net::SocketAddr,
 ) -> (Server, Arc<Mutex<Vec<Vec<f32>>>>) {
@@ -68,7 +68,7 @@ pub(super) fn serve_with(
     (server, heard)
 }
 
-pub(super) fn pair(server: &Server) -> client::Paired {
+pub(crate) fn pair(server: &Server) -> client::Paired {
     client::pair(
         &server.address().to_string(),
         server.pairing_code().unwrap(),
@@ -76,6 +76,32 @@ pub(super) fn pair(server: &Server) -> client::Paired {
         PROTOCOL_VERSION,
     )
     .unwrap()
+}
+
+/// This device in Remote mode, paired with a fresh `hex serve` whose files
+/// live in `server_dir`, its key saved where Hex looks for it under `support`
+/// and the server published as settings would. Remote mode lasts as long as
+/// the returned guard.
+pub(crate) fn remote_device(
+    support: &TempDir,
+    server_dir: &TempDir,
+) -> (
+    Server,
+    Arc<Mutex<Vec<Vec<f32>>>>,
+    crate::transcription::mode::RemoteGuard,
+) {
+    // SAFETY: nextest runs each test in its own process, and nothing else
+    // in this one reads the environment concurrently.
+    unsafe { std::env::set_var("HEX_APPLICATION_SUPPORT_DIR", support.path()) };
+    let remote = crate::transcription::mode::remote_for_test();
+    let (server, heard) = serve(server_dir);
+    let paired = pair(&server);
+    paired
+        .credentials
+        .save(&Credentials::default_path().unwrap())
+        .unwrap();
+    crate::transcription::mode::set_paired(Some(&paired.server));
+    (server, heard, remote)
 }
 
 pub(super) fn device_engine(paired: client::Paired) -> TranscriptionEngine {
@@ -92,11 +118,11 @@ pub(super) fn no_local_model() -> Offline {
     Box::new(|_, _| panic!("Remote mode ran a local model"))
 }
 
-pub(super) fn one_second(level: f32) -> Vec<f32> {
+pub(crate) fn one_second(level: f32) -> Vec<f32> {
     vec![level; 16_000]
 }
 
-pub(super) fn files_in(dir: &Path) -> BTreeSet<String> {
+pub(crate) fn files_in(dir: &Path) -> BTreeSet<String> {
     let mut files = BTreeSet::new();
     let mut folders = vec![dir.to_owned()];
     while let Some(folder) = folders.pop() {

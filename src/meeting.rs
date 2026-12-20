@@ -487,8 +487,11 @@ pub fn record(
         return Err(eyre!("Hex is quitting"));
     }
     let (_, transcription_selection) = crate::app_settings::transcription_selection();
-    let remote = crate::labs::remote_meetings();
-    if !remote {
+    // Remote mode covers meetings: its paired server transcribes them, so
+    // the SSH lab stands aside and no model is wanted on this device.
+    let transcribes_remotely = crate::transcription::mode::is_remote();
+    let ssh_lab = crate::labs::remote_meetings() && !transcribes_remotely;
+    if !ssh_lab && !transcribes_remotely {
         let transcription_model = crate::transcription::models::validate(&transcription_selection)?;
         if !crate::transcription::models::is_installed(
             &transcription_model,
@@ -538,7 +541,7 @@ pub fn record(
             file: "microphone.wav".into(),
             ..TrackManifest::default()
         },
-        remote_transcription: remote,
+        remote_transcription: ssh_lab,
         live_transcription_error: None,
         error: None,
         app: start.app,
@@ -578,7 +581,7 @@ pub fn record(
         // Labs › Speaker names: the in-call transcript's speaker table
         // arrives here each time it changes, for the manifest.
         let live_speakers = speakers::LiveTable::default();
-        let mut rolling = (!remote).then(|| {
+        let mut rolling = (!ssh_lab).then(|| {
             transcript::Rolling::start(
                 meeting_dir.clone(),
                 transcription_selection.clone(),
@@ -639,7 +642,7 @@ pub fn record(
         }
 
         let started = Instant::now();
-        if !remote {
+        if !ssh_lab {
             speakers::kick_diarization_model_if_enabled();
         }
         // Labs › Speaker names: reads who the call app shows speaking, for
@@ -654,8 +657,8 @@ pub fn record(
                 rolling.floor_transitions(),
             )
         });
-        let titles = (!remote).then(|| notes::ProvisionalTitles::start(manifest.id.clone()));
-        let live_chapters = (!remote && crate::app_settings::meeting_live_chapters())
+        let titles = (!ssh_lab).then(|| notes::ProvisionalTitles::start(manifest.id.clone()));
+        let live_chapters = (!ssh_lab && crate::app_settings::meeting_live_chapters())
             .then(|| chapters::LiveChapters::start(manifest.id.clone()));
         println!("Recording '{}' (Ctrl-C to stop)", manifest.title);
         let take_updates = |manifest: &mut MeetingManifest| {
@@ -707,7 +710,7 @@ pub fn record(
             tracing::info!(meeting = manifest.id, "meeting recording discarded");
             return Ok(manifest);
         }
-        if crate::desktop::process_exit::quitting() && has_recorded_audio(&manifest) && !remote {
+        if crate::desktop::process_exit::quitting() && has_recorded_audio(&manifest) && !ssh_lab {
             // Final transcription would outlast quitting's drain.
             drop(rolling.and_then(transcript::Rolling::finish));
             fs::write(meeting_dir.join(FINAL_PENDING_FILE), b"")?;
@@ -737,19 +740,12 @@ pub fn record(
             rolling,
         ) {
             Ok(()) => manifest.status = MeetingStatus::Complete,
-            Err(error) if !remote && crate::desktop::process_exit::quitting() => {
-                // Quitting cut the final pass short: like quitting while
-                // recording, the transcript finishes at the next launch.
+            Err(error) if !ssh_lab && finish::finishes_later(&error) => {
+                // Quitting cut the final pass short, or the Remote server
+                // didn't answer: the meeting keeps its audio and its
+                // transcript finishes later.
                 keep_rename(&meeting_dir, &mut manifest);
-                fs::write(meeting_dir.join(FINAL_PENDING_FILE), b"")?;
-                manifest.status = MeetingStatus::Interrupted;
-                manifest.error = None;
-                write_manifest(&meeting_dir, &manifest)?;
-                tracing::info!(
-                    meeting = manifest.id,
-                    %error,
-                    "Hex quit during final transcription; the transcript finishes at the next launch"
-                );
+                finish::defer(&meeting_dir, &mut manifest, &error)?;
                 return Ok(manifest);
             }
             Err(error) => {
@@ -1450,6 +1446,8 @@ fn set_owner_only(_path: &Path, _directory: bool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod remote_tests;
 #[cfg(test)]
 mod tests;
 

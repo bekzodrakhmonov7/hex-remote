@@ -1,6 +1,7 @@
 //! A test engine whose thread answers every clip with a caller's function
 //! and never loads a model: a stand-in for a real model wherever the engine
-//! itself is not what a test exercises (`hex serve`'s Seam 1 tests).
+//! itself is not what a test exercises (`hex serve`'s Seam 1 tests). Work
+//! that gives way to dictation still does, as a real model's would.
 
 use super::backend::Backend;
 use super::*;
@@ -96,6 +97,26 @@ impl Backend for Fake {
 
     fn background(&mut self, _: bool, work: Background) {
         work(None);
+    }
+
+    /// The answer as one segment spanning the clip.
+    fn background_clip(&mut self, current: bool, clip: Vec<f32>, _: Timed) -> ClipAnswer {
+        if !current {
+            return None;
+        }
+        let end_ms = (clip.len() / 16) as i64;
+        Some((self.answer)(clip).map(|text| {
+            let text = text.trim().to_owned();
+            crate::transcription::transcript::Transcript {
+                segments: vec![crate::transcription::transcript::TranscriptSegment {
+                    start_ms: 0,
+                    end_ms,
+                    text: text.clone(),
+                }],
+                text,
+                words: Vec::new(),
+            }
+        }))
     }
 
     fn settle(&mut self, _: bool) {}

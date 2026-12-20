@@ -42,6 +42,9 @@ pub(super) fn menu_items(
     // a finished one has a transcript to restore.
     let finished = meeting.status == Status::Complete;
     let remote = meeting.remote_transcription;
+    // The Remote server hears it in the Server-wide model's language.
+    let pick_language =
+        !remote && ui.settings.transcription_mode != crate::app_settings::TranscriptionMode::Remote;
     let enabled = if remote {
         ui.platform.caps.meetings
             && !finished
@@ -61,10 +64,10 @@ pub(super) fn menu_items(
         menu = menu.item(
             MenuItem::new(tr("Transcribe again…")).on_select(move |ui: &mut Ui| {
                 ui.open = None;
-                if remote {
-                    start(ui, id.clone(), None);
-                } else {
+                if pick_language {
                     choose(ui, id.clone());
+                } else {
+                    start(ui, id.clone(), None);
                 }
             }),
         );

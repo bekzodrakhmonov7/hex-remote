@@ -73,6 +73,14 @@ pub(super) trait Backend: Send {
     /// meaning no dictation request was sent after it.
     fn background(&mut self, current: bool, work: Background);
 
+    /// Transcribes a clip that gives way to dictation, with its timings,
+    /// unless it is no longer `current` (`None`). A backend that holds no
+    /// model refuses it.
+    fn background_clip(&mut self, current: bool, clip: Vec<f32>, timed: Timed) -> ClipAnswer {
+        let _ = (clip, timed);
+        current.then(|| Err("this engine holds no speech model".into()))
+    }
+
     /// Runs after every command. `quiet` when nothing is queued and nothing
     /// records, so slow upkeep may run.
     fn settle(&mut self, quiet: bool);
@@ -200,6 +208,15 @@ impl<B: Backend> Worker<B> {
                 Command::Background { generation, work } => {
                     let current = self.requests.load(Ordering::Acquire) == generation;
                     self.backend.background(current, work);
+                }
+                Command::BackgroundClip {
+                    generation,
+                    clip,
+                    timed,
+                    reply,
+                } => {
+                    let current = self.requests.load(Ordering::Acquire) == generation;
+                    let _ = reply.send(self.backend.background_clip(current, clip, timed));
                 }
                 Command::Shutdown => return,
                 // Stale input for a stream that already ended.

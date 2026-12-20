@@ -33,7 +33,6 @@ pub(crate) fn set_paired(server: Option<&RemoteServer>) {
     *PAIRED.lock().unwrap_or_else(|error| error.into_inner()) = server.cloned();
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn paired() -> Option<RemoteServer> {
     PAIRED
         .lock()

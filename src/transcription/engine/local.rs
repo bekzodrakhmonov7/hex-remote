@@ -358,6 +358,20 @@ impl Backend for Local {
         work(if current { self.model() } else { None });
     }
 
+    fn background_clip(&mut self, current: bool, clip: Vec<f32>, timed: Timed) -> ClipAnswer {
+        if !current {
+            return None;
+        }
+        Some(match self.model() {
+            Some(model) => timed(model, clip),
+            None => Err(self
+                .slot
+                .reload_error()
+                .unwrap_or("the speech model isn't loaded")
+                .to_string()),
+        })
+    }
+
     fn settle(&mut self, quiet: bool) {
         // Any command may load or switch the model. A parked engine has no
         // model, so it leaves the last word alone.

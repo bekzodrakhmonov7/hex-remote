@@ -75,10 +75,46 @@ pub(crate) fn keep_or_discard(manifest: &MeetingManifest) -> bool {
     true
 }
 
+/// Whether a final pass that failed with `error` finishes later instead:
+/// Hex is quitting, or the Remote server didn't answer.
+pub(super) fn finishes_later(error: &color_eyre::Report) -> bool {
+    crate::desktop::process_exit::quitting() || crate::remote::awaits_server(error)
+}
+
+/// Leaves a meeting whose final pass [`finishes_later`] Interrupted with
+/// `final.pending` and no error, keeping its audio: a quit's finishes at
+/// the next launch, and one the Remote server didn't answer for finishes
+/// once the server is back ([`super::recovery::await_server`]).
+pub(super) fn defer(
+    directory: &Path,
+    manifest: &mut MeetingManifest,
+    error: &color_eyre::Report,
+) -> Result<()> {
+    fs::write(directory.join(FINAL_PENDING_FILE), b"")?;
+    manifest.status = MeetingStatus::Interrupted;
+    manifest.error = None;
+    write_manifest(directory, manifest)?;
+    if crate::desktop::process_exit::quitting() {
+        tracing::info!(
+            meeting = manifest.id,
+            %error,
+            "Hex quit during final transcription; the transcript finishes at the next launch"
+        );
+    } else {
+        super::recovery::await_server();
+        tracing::info!(
+            meeting = manifest.id,
+            "the Remote server didn't answer; the transcript finishes once it is back"
+        );
+    }
+    Ok(())
+}
+
 /// Transcribes a meeting whose audio is complete, with the folder's lock
-/// held. A failure while quitting keeps `final.pending` and
-/// leaves it Interrupted for the next launch; any other failure keeps the
-/// meeting Interrupted with its error.
+/// held. A failure while quitting, or because the Remote server didn't
+/// answer, keeps `final.pending` and leaves it Interrupted to finish later
+/// ([`defer`]); any other failure keeps the meeting Interrupted with its
+/// error.
 pub(crate) fn finish_transcription(
     directory: &Path,
     mut manifest: MeetingManifest,
@@ -93,18 +129,8 @@ pub(crate) fn finish_transcription(
             write_manifest(directory, &manifest)?;
             Ok(manifest)
         }
-        Err(error) if crate::desktop::process_exit::quitting() => {
-            // Quitting cut the final pass short: like quitting while
-            // recording, the transcript finishes at the next launch.
-            manifest.status = MeetingStatus::Interrupted;
-            manifest.error = None;
-            fs::write(directory.join(FINAL_PENDING_FILE), b"")?;
-            write_manifest(directory, &manifest)?;
-            tracing::info!(
-                meeting = manifest.id,
-                %error,
-                "Hex quit during final transcription; the transcript finishes at the next launch"
-            );
+        Err(error) if finishes_later(&error) => {
+            defer(directory, &mut manifest, &error)?;
             Ok(manifest)
         }
         Err(error) => {

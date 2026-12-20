@@ -73,6 +73,16 @@ pub(crate) type Offline =
 /// `None` instead of the model when dictation claimed the engine first.
 pub(crate) type Background = Box<dyn FnOnce(Option<&mut Model>) + Send>;
 
+/// Transcribes a clip with its segment and word timings, as a meeting chunk.
+pub(crate) type Timed = Box<
+    dyn FnOnce(&mut Model, Vec<f32>) -> Result<crate::transcription::transcript::Transcript, String>
+        + Send,
+>;
+
+/// What a [`Command::BackgroundClip`] answers: `None` when dictation came
+/// first, so the clip waits to be sent again.
+pub(crate) type ClipAnswer = Option<Result<crate::transcription::transcript::Transcript, String>>;
+
 /// A healthy finish decodes at most a couple of seconds of buffered audio.
 /// Past this the stream is aborted and the clip is transcribed offline.
 const STREAM_FINISH_DEADLINE: Duration = Duration::from_millis(1_500);
@@ -206,6 +216,15 @@ pub(crate) enum Command {
         /// The dictation generation when the work was submitted.
         generation: u64,
         work: Background,
+    },
+    /// A clip that gives way to dictation as [`Command::Background`] does,
+    /// such as a meeting chunk a Paired device sent `hex serve`.
+    BackgroundClip {
+        /// The dictation generation when the clip was submitted.
+        generation: u64,
+        clip: Vec<f32>,
+        timed: Timed,
+        reply: Sender<ClipAnswer>,
     },
     Shutdown,
 }
@@ -905,6 +924,27 @@ impl TranscriptionEngine {
                 work: Box::new(move |model| {
                     let _ = reply.send(model.map(work));
                 }),
+            })
+            .map_err(|_| eyre!("transcription engine stopped"))?;
+        Ok(receiver)
+    }
+
+    /// Queues `clip` to be transcribed by `timed` unless a dictation request
+    /// is sent before it runs or a live stream is open; the receiver then
+    /// gets `None`. A backend without a model answers its own way.
+    pub(crate) fn background_clip(
+        &self,
+        clip: Vec<f32>,
+        timed: Timed,
+    ) -> Result<Receiver<ClipAnswer>> {
+        let (reply, receiver) = mpsc::channel();
+        let generation = self.requests.load(Ordering::Acquire);
+        self.commands
+            .send(Command::BackgroundClip {
+                generation,
+                clip,
+                timed,
+                reply,
             })
             .map_err(|_| eyre!("transcription engine stopped"))?;
         Ok(receiver)

@@ -299,6 +299,17 @@ pub(crate) struct ServerTranscript {
     pub(crate) model: Option<crate::transcription::models::TranscriptionModelId>,
 }
 
+/// What the server made of one meeting chunk.
+#[derive(Debug)]
+pub(crate) enum MeetingChunk {
+    /// Its text with segment and word timings.
+    Heard(crate::transcription::transcript::Transcript),
+    /// Dictation came first; send it again.
+    Preempted,
+    /// The server couldn't transcribe this chunk; later ones may go through.
+    Failed(String),
+}
+
 /// How a clip's failure reads when the server didn't answer:
 /// `The Remote server “<name>” is unreachable: <reason>`.
 const UNREACHABLE_START: &str = "The Remote server “";
@@ -372,6 +383,42 @@ impl Connection {
     /// this clip's error, worded for the person dictating; nothing is
     /// retried elsewhere and nothing is written down.
     pub(crate) fn transcribe(&self, clip: &[f32]) -> Result<ServerTranscript, Refused> {
+        let response = self.send_clip(protocol::TRANSCRIBE, clip)?;
+        let transcript: Transcript = answer(&response)?;
+        Ok(ServerTranscript {
+            text: transcript.text,
+            language: transcript.language,
+            model: transcript.model.and_then(|model| model.parse().ok()),
+        })
+    }
+
+    /// Sends one 16 kHz chunk of a meeting track and waits for what the
+    /// server made of it. A server with no model ready yet counts as one
+    /// that didn't answer, so the meeting waits for it; any other refusal
+    /// (a revoked device, a protocol mismatch) holds for every chunk.
+    /// Nothing is written down on either side.
+    pub(crate) fn transcribe_meeting(&self, chunk: &[f32]) -> Result<MeetingChunk, Refused> {
+        let response = self.send_clip(protocol::TRANSCRIBE_MEETING, chunk)?;
+        let refusal = (response.status != 200)
+            .then(|| serde_json::from_slice::<Refusal>(&response.body).ok())
+            .flatten();
+        match refusal.as_ref().map(|refusal| refusal.error.as_str()) {
+            Some(protocol::PREEMPTED) => Ok(MeetingChunk::Preempted),
+            Some(protocol::NO_MODEL) => Err(Refused::Unreachable(format!(
+                "{UNREACHABLE_START}{}{UNREACHABLE_MIDDLE}{}",
+                self.server.name,
+                refusal.map_or_else(String::new, |refusal| refusal.message)
+            ))),
+            Some(protocol::TRANSCRIPTION_FAILED) => Ok(MeetingChunk::Failed(
+                refusal.map_or_else(String::new, |refusal| refusal.message),
+            )),
+            _ => answer(&response).map(MeetingChunk::Heard),
+        }
+    }
+
+    /// POSTs `clip` to `path` as 16-bit PCM, allowing the server time in
+    /// proportion to its length.
+    fn send_clip(&self, path: &str, clip: &[f32]) -> Result<pinned::Response, Refused> {
         if clip.len() > protocol::MAX_CLIP_SAMPLES {
             return Err(Refused::Answered(format!(
                 "The clip is longer than the {} minutes a Remote server takes at once.",
@@ -381,12 +428,12 @@ impl Connection {
         self.still_paired()?;
         let body = Zeroizing::new(protocol::encode_clip(clip));
         let audio = Duration::from_secs_f64(clip.len() as f64 / protocol::CLIP_SAMPLE_RATE as f64);
-        let response = send_as(
+        send_as(
             &self.server.address,
             Pin::Fingerprint(&self.server.fingerprint),
             Call {
                 method: "POST",
-                path: protocol::TRANSCRIBE,
+                path,
                 body: &body,
                 content_type: "application/octet-stream",
                 credentials: Some(&self.credentials),
@@ -394,13 +441,7 @@ impl Connection {
                 timeout: TRANSCRIBE_TIMEOUT + audio * TRANSCRIBE_SECONDS_PER_AUDIO_SECOND,
             },
         )
-        .map_err(|failure| self.refused(failure))?;
-        let transcript: Transcript = answer(&response)?;
-        Ok(ServerTranscript {
-            text: transcript.text,
-            language: transcript.language,
-            model: transcript.model.and_then(|model| model.parse().ok()),
-        })
+        .map_err(|failure| self.refused(failure))
     }
 
     /// The server's Models, the Server-wide model, and its change under way.
