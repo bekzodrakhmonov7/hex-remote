@@ -24,9 +24,11 @@ mod tests;
 #[cfg(test)]
 mod unreachable_tests;
 
+use std::path::Path;
+
 use color_eyre::eyre::{Result, eyre};
 
-use crate::app_settings::{RemoteServer, TranscriptionMode};
+use crate::app_settings::{AppSettings, RemoteServer, TranscriptionMode};
 use crate::transcription::engine::TranscriptionEngine;
 pub(crate) use client::{Connection, unreachable_failure};
 pub(crate) use protocol::{Preparing, ServerModel, ServerModels, Stage};
@@ -66,11 +68,11 @@ pub(crate) fn connection(server: Option<&RemoteServer>) -> Result<Connection> {
 /// the pairing whole. Transcription mode stays as it is; the server lists
 /// the device until `hex serve revoke` there.
 pub(crate) fn forget(
-    settings: &crate::app_settings::AppSettings,
-    key_path: &std::path::Path,
-    save: impl FnOnce(&crate::app_settings::AppSettings) -> Result<()>,
+    settings: &AppSettings,
+    key_path: &Path,
+    save: impl FnOnce(&AppSettings) -> Result<()>,
 ) -> Result<()> {
-    save(&crate::app_settings::AppSettings {
+    save(&AppSettings {
         remote_server: None,
         ..settings.clone()
     })?;
@@ -117,7 +119,7 @@ impl TempDir {
         Self(path)
     }
 
-    pub(crate) fn path(&self) -> &std::path::Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }

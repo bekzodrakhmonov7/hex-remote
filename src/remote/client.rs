@@ -64,10 +64,11 @@ impl Credentials {
     /// Removes the saved credentials, if any.
     pub(crate) fn forget(path: &Path) -> Result<()> {
         match std::fs::remove_file(path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => {
                 Err(error).wrap_err_with(|| format!("couldn't remove {}", path.display()))
             }
-            _ => Ok(()),
         }
     }
 
