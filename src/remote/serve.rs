@@ -19,12 +19,13 @@ use serde::Serialize;
 use super::pairing::{self, Code, Role, Secret};
 use super::protocol::{
     self, AUTHORIZATION_SCHEME, ChooseModel, Health, PROTOCOL_HEADER, PairFinish, PairFinished,
-    PairStart, PairStarted, Refusal, Transcript, hex, unhex,
+    PairStart, PairStarted, Refusal, Transcript, Words, hex, unhex,
 };
 use super::server_files::{Devices, Identity};
 use super::server_models::{Catalog, Models, Unchosen};
-use crate::transcription::engine::TranscriptionEngine;
+use crate::transcription::engine::{HeldModel, TranscriptionEngine};
 use crate::transcription::models::TranscriptionSelection;
+use crate::transcription::transcript::Transcript as TimedTranscript;
 
 /// How long a printed pairing code works.
 pub(crate) const CODE_LIFETIME: Duration = Duration::from_secs(10 * 60);
@@ -282,8 +283,7 @@ struct Allowance {
 /// including every request without a device key, is small and quick, so a
 /// stranger can't make the server read a clip's worth.
 fn allowance(state: &State, head: &Request) -> Allowance {
-    let carries_clip =
-        [protocol::TRANSCRIBE, protocol::TRANSCRIBE_MEETING].contains(&head.path.as_str());
+    let carries_clip = protocol::CARRIES_AUDIO.contains(&head.path.as_str());
     if head.method == "POST" && carries_clip && authenticated(state, head) {
         Allowance {
             bytes: protocol::MAX_CLIP_BYTES,
@@ -454,6 +454,7 @@ fn route(state: &State, request: &Request) -> Reply {
         }),
         ("POST", protocol::TRANSCRIBE) => transcribe(state, &request.body),
         ("POST", protocol::TRANSCRIBE_MEETING) => transcribe_meeting(state, &request.body),
+        ("POST", protocol::TRANSCRIBE_WORDS) => transcribe_words(state, &request.body),
         ("GET", protocol::MODELS) => models(state),
         ("POST", protocol::CHOOSE_MODEL) => choose_model(state, &request.body),
         _ => Reply::refuse(404, "not-found", "No such request."),
@@ -533,27 +534,65 @@ fn transcribe(state: &State, body: &[u8]) -> Reply {
 }
 
 /// Transcribes one meeting chunk with the Server-wide model, in memory, as
-/// background work: dictation from any Paired device sent before it runs
-/// comes first, and this chunk is refused as [`protocol::PREEMPTED`] for
-/// its device to send again.
+/// background work ([`in_background`]).
 fn transcribe_meeting(state: &State, body: &[u8]) -> Reply {
-    let (clip, selection) = match clip_and_model(state, body) {
-        Ok(clip_and_model) => clip_and_model,
-        Err(refusal) => return refusal,
-    };
+    in_background(state, body, "meeting audio", |model, clip| {
+        model
+            .transcribe_segments(clip)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .map_or_else(
+        |refusal| refusal,
+        |(transcript, _)| Reply::json(&transcript),
+    )
+}
+
+/// Transcribes one piece of an Annotate capture with the Server-wide model
+/// and its own word timings, in memory, as background work
+/// ([`in_background`]).
+fn transcribe_words(state: &State, body: &[u8]) -> Reply {
+    in_background(
+        state,
+        body,
+        "Annotate audio",
+        crate::transcription::engine::transcribe_clip_timed,
+    )
+    .map_or_else(
+        |refusal| refusal,
+        |(transcript, selection)| {
+            Reply::json(&Words {
+                transcript,
+                model: Some(selection.model.as_str().to_owned()),
+            })
+        },
+    )
+}
+
+/// Transcribes `body`'s clip with `hear` on the Server-wide model, in
+/// memory, as background work: dictation from any Paired device sent before
+/// it runs comes first, and the clip is refused as [`protocol::PREEMPTED`]
+/// for its device to send again. Answers its timed text and the model that
+/// heard it, or the refusal, which names the `audio` it was.
+fn in_background(
+    state: &State,
+    body: &[u8],
+    audio: &'static str,
+    hear: fn(&mut HeldModel, Vec<f32>) -> Result<TimedTranscript, String>,
+) -> Result<(TimedTranscript, TranscriptionSelection), Reply> {
+    let (clip, selection) = clip_and_model(state, body)?;
     let samples = clip.len();
     let started = Instant::now();
+    let held_selection = selection.clone();
     let answer = state
         .engine
         .background_clip(
             clip,
             Box::new(move |model, clip| {
-                let held = crate::transcription::engine::held(model, &selection)
+                let held = crate::transcription::engine::held(model, &held_selection)
                     .ok_or_else(|| "the server's speech model changed".to_string())?;
                 crate::transcription::background_priority::at_background_priority(|| {
-                    held.transcribe_segments(clip)
+                    hear(held, clip)
                 })
-                .map_err(|error| format!("{error:#}"))
             }),
         )
         .map_err(|error| format!("{error:#}"))
@@ -567,22 +606,23 @@ fn transcribe_meeting(state: &State, body: &[u8]) -> Reply {
             tracing::info!(
                 audio_ms = samples / 16,
                 finish_ms = started.elapsed().as_millis() as u64,
-                "hex serve transcribed a meeting chunk"
+                audio,
+                "hex serve transcribed audio that gives way to dictation"
             );
-            Reply::json(&transcript)
+            Ok((transcript, selection))
         }
-        Ok(None) => Reply::refuse(
+        Ok(None) => Err(Reply::refuse(
             503,
             protocol::PREEMPTED,
-            "Dictation came first; send the chunk again.",
-        ),
+            "Dictation came first; send the audio again.",
+        )),
         Ok(Some(Err(reason))) | Err(reason) => {
-            tracing::warn!(%reason, "hex serve couldn't transcribe a meeting chunk");
-            Reply::refuse(
+            tracing::warn!(%reason, audio, "hex serve couldn't transcribe audio that gives way to dictation");
+            Err(Reply::refuse(
                 500,
                 protocol::TRANSCRIPTION_FAILED,
-                &format!("The Remote server couldn't transcribe the meeting audio: {reason}"),
-            )
+                &format!("The Remote server couldn't transcribe the {audio}: {reason}"),
+            ))
         }
     }
 }

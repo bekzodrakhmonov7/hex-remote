@@ -12,7 +12,10 @@ use scrawl_capture::model::TranscriptData;
 use scrawl_capture::transcribe::Transcriber;
 use transcribe_cpp::CancelToken;
 
-use super::{ChosenTranscriber, HeardPiece, TranscribedPieces, heard_words, words_from_transcript};
+use super::{
+    ChosenTranscriber, HeardPiece, TranscribedPieces, heard_words, server, uses_hex,
+    words_from_transcript,
+};
 use crate::capture_host::{DICTATION_ENGINE, SAMPLE_RATE};
 use crate::transcription::engine::{TranscriptionEngine, dictation_transcribing};
 use crate::transcription::gguf_session::{quiet_cut, with_job_cancel};
@@ -24,6 +27,9 @@ use crate::transcription::pieces::PIECE_SAMPLES;
 /// applies its own padding, word timing, and model-specific window limit.
 const WINDOW: usize = 15 * SAMPLE_RATE as usize;
 const STOP_BUDGET: Duration = Duration::from_secs(2);
+/// Remote mode's [`STOP_BUDGET`]: the last piece also crosses the network
+/// to the paired server and back.
+const SERVER_STOP_BUDGET: Duration = Duration::from_secs(10);
 type Reply = mpsc::Receiver<Option<Result<HeardPiece>>>;
 type Submit = Box<dyn FnMut(Vec<f32>, CancelToken) -> Result<Reply> + Send>;
 
@@ -41,14 +47,27 @@ pub(in crate::capture_host) struct Rolling {
     pending: Option<Pending>,
     joined: TranscribedPieces,
     failed: bool,
+    /// How long Stop waits for the pieces still out.
+    stop_budget: Duration,
 }
 
 impl Rolling {
     pub(in crate::capture_host) fn start(cancel: CancelToken) -> Option<Self> {
+        let (_, selection) = crate::app_settings::transcription_selection();
+        // Remote mode: each piece goes to the paired server as it seals.
+        if let Some(connection) = crate::remote::chunk_connection() {
+            let connection = connection.ok()?;
+            let mut rolling = Self::new(
+                cancel,
+                selection,
+                Box::new(move |samples, cancel| submit_to_server(&connection, samples, cancel)),
+            );
+            rolling.stop_budget = SERVER_STOP_BUDGET;
+            return Some(rolling);
+        }
         if !uses_hex() {
             return None;
         }
-        let (_, selection) = crate::app_settings::transcription_selection();
         // Even when "Hex's model" is selected, Apple Speech stays single-shot.
         if selection.model == TranscriptionModelId::AppleSpeech {
             return None;
@@ -83,6 +102,7 @@ impl Rolling {
             pending: None,
             joined: TranscribedPieces::default(),
             failed: false,
+            stop_budget: STOP_BUDGET,
         }
     }
 
@@ -228,7 +248,10 @@ impl Finished {
         let rolling = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(rolling) = rolling
             && ready(&rolling)
-            && let Some(transcript) = rolling.finish(STOP_BUDGET)
+            && let Some(transcript) = {
+                let budget = rolling.stop_budget;
+                rolling.finish(budget)
+            }
         {
             return Ok(Some(transcript));
         }
@@ -255,18 +278,6 @@ impl Transcriber for Finished {
             },
             || ChosenTranscriber.transcribe_wav(path, duration_ms),
         )
-    }
-}
-
-fn uses_hex() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        crate::app_settings::capture_settings().transcriber
-            == crate::app_settings::CaptureTranscriber::Parakeet
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        true
     }
 }
 
@@ -299,6 +310,31 @@ fn submit(
             })
         })
     })
+}
+
+/// Sends one piece to the paired Remote server on its own thread, which
+/// ends with the request: the rolling queue holds one piece at a time, so
+/// at most one such thread runs per capture. A piece dictation came ahead
+/// of on the server yields, as one on this device's engine does.
+fn submit_to_server(
+    connection: &crate::remote::Connection,
+    samples: Vec<f32>,
+    cancel: CancelToken,
+) -> Result<Reply> {
+    if cancel.is_cancelled() {
+        return Err(eyre!("capture words yielded"));
+    }
+    let connection = connection.clone();
+    let (send, reply) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("capture-words-remote".into())
+        .spawn(move || {
+            let heard = (!cancel.is_cancelled())
+                .then(|| server::piece(&connection, &samples))
+                .flatten();
+            let _ = send.send(heard);
+        })?;
+    Ok(reply)
 }
 
 #[cfg(test)]

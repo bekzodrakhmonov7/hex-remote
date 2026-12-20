@@ -17,7 +17,7 @@ use super::serve::{CODE_LIFETIME, ServeConfig, Server};
 use crate::transcription::engine::TranscriptionEngine;
 use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
 
-fn connection(paired: super::client::Paired) -> Connection {
+pub(super) fn connection(paired: super::client::Paired) -> Connection {
     Connection::new(paired.server, paired.credentials, PROTOCOL_VERSION)
 }
 
@@ -62,7 +62,7 @@ fn an_offline_server_leaves_a_meeting_chunk_to_send_again() {
 
 /// A server whose fake engine holds the first clip it hears until the test
 /// says so, and records every clip's length in the order it heard them.
-fn gated_server(dir: &TempDir) -> (Server, Arc<Mutex<Vec<usize>>>, Sender<()>) {
+pub(super) fn gated_server(dir: &TempDir) -> (Server, Arc<Mutex<Vec<usize>>>, Sender<()>) {
     let heard = Arc::new(Mutex::new(Vec::new()));
     let (release, gate) = channel::<()>();
     let gate = Mutex::new(Some(gate));

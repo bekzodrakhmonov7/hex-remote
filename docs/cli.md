@@ -563,6 +563,32 @@ also runs on the server, in the Server-wide model's language. No local model
 is loaded or downloaded for meetings in Remote mode, and nothing falls back
 to one.
 
+While a meeting records, its in-call transcript streams to the server the same
+way: each chunk (about 6 to 14 seconds of one source) is one HTTPS request as
+soon as it seals, and the live titles and chapters, which run on this device,
+follow that transcript as in Local mode. Capture never waits on the network: the
+recording is written locally first, and the in-call transcript's queue is
+bounded (it skips its oldest audio past two minutes behind, which the final
+transcript rebuilds from the recording). If the server stops answering, the
+in-call transcript pauses with its chunk kept, tries again every 3 seconds, and
+catches up once the server is back; a meeting stopped meanwhile waits for the
+server as above.
+
+Annotate captures are heard by the server too: each piece (up to 15 seconds
+while capturing, then the rest at Stop, or 30-second pieces of the saved
+`audio.wav`) goes to it as 16-bit PCM and comes back with its words and timings
+and the Server-wide model that heard them. Annotate pieces give way to dictation
+on the server as meeting chunks do. A capture whose server doesn't answer fails
+with that reason; it never falls back to a local model or Apple's speech
+recognizer.
+
+Streaming uses one HTTPS request per chunk or piece, not a WebSocket: the
+device already cuts audio into chunks it can transcribe alone, so each request
+carries its own priority on the server (a dictation sent first comes first, and
+the audio is sent again), its own retry when the server is away, and its own
+answer, with no long-lived connection to keep alive through sleep or network
+changes.
+
 In Remote mode, Settings › General's Speech model row and its picker list the
 server's Models (titled "Models on <server>", with how many Paired devices
 share the Server-wide model) instead of this device's catalog. Choosing one

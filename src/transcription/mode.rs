@@ -16,6 +16,11 @@ thread_local! {
     static REMOTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Remote mode on every thread, for a test whose work runs on threads it
+/// starts ([`remote_on_every_thread_for_test`]).
+#[cfg(test)]
+static REMOTE_EVERYWHERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Settings › Transcription as this process applied it.
 pub(crate) fn set(mode: TranscriptionMode) {
     let remote = mode == TranscriptionMode::Remote;
@@ -53,7 +58,10 @@ pub(crate) fn is_remote() -> bool {
     #[cfg(not(test))]
     return REMOTE.load(Ordering::Relaxed);
     #[cfg(test)]
-    REMOTE.with(std::cell::Cell::get)
+    {
+        REMOTE.with(std::cell::Cell::get)
+            || REMOTE_EVERYWHERE.load(std::sync::atomic::Ordering::Relaxed)
+    }
 }
 
 /// Refuses a download onto this device while Remote mode is on.
@@ -80,5 +88,25 @@ pub(crate) struct RemoteGuard;
 impl Drop for RemoteGuard {
     fn drop(&mut self) {
         set(TranscriptionMode::Local);
+    }
+}
+
+/// Remote mode on every thread of this test's process until the guard drops,
+/// for work that runs on threads the test doesn't own, such as a meeting's
+/// in-call transcript.
+#[cfg(test)]
+pub(crate) fn remote_on_every_thread_for_test() -> EverywhereGuard {
+    REMOTE_EVERYWHERE.store(true, std::sync::atomic::Ordering::Relaxed);
+    EverywhereGuard
+}
+
+/// Ends [`remote_on_every_thread_for_test`]'s Remote mode when dropped.
+#[cfg(test)]
+pub(crate) struct EverywhereGuard;
+
+#[cfg(test)]
+impl Drop for EverywhereGuard {
+    fn drop(&mut self) {
+        REMOTE_EVERYWHERE.store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }

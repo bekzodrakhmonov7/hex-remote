@@ -183,3 +183,93 @@ fn a_meeting_never_falls_back_to_a_local_model_without_a_server() {
     assert!(!crate::remote::awaits_server(&error));
     assert_no_local_model();
 }
+
+/// The in-call transcript's length, in seconds of microphone audio.
+const LIVE_SECONDS: usize = 20;
+
+/// One second of loud microphone audio at `second` of the track.
+fn live_packet(second: usize) -> AudioPacket {
+    AudioPacket {
+        source: MeetingSource::Microphone,
+        pts_us: None,
+        arrival_us: 0,
+        position: (second * 16_000) as u64,
+        sample_rate: 16_000,
+        samples: vec![0.5; 16_000],
+        resumed: false,
+    }
+}
+
+/// How far the in-call transcript covers the microphone, once it does.
+fn live_coverage(directory: &Path) -> Option<u64> {
+    let path = directory.join(transcript::ROLLING_FILE);
+    if !path.exists() {
+        return None;
+    }
+    read_ndjson::<transcript::RollingLine>(&path)
+        .unwrap()
+        .into_iter()
+        .collect::<transcript::RollingView>()
+        .covered_ms
+        .microphone
+}
+
+#[test]
+fn the_in_call_transcript_waits_out_an_offline_server_and_catches_up_without_losing_audio() {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    let support = TempDir::new("live-device");
+    let server_dir = TempDir::new("live-server");
+    let (server, heard, _remote) = remote_device(&support, &server_dir);
+    // The in-call transcript runs on its own thread.
+    let _everywhere = crate::transcription::mode::remote_on_every_thread_for_test();
+    let address = server.address();
+    drop(server);
+    let directory = support.path().join("live");
+    fs::create_dir_all(&directory).unwrap();
+    let mut rolling = transcript::Rolling::start(
+        directory.clone(),
+        TranscriptionSelection::default(),
+        speakers::LiveNames::default(),
+    );
+    let mut feed = rolling.feed().unwrap();
+
+    // Capture hands over its audio without waiting on the server.
+    let offered = Instant::now();
+    for second in 0..LIVE_SECONDS {
+        feed.offer(&live_packet(second));
+    }
+    assert!(offered.elapsed() < Duration::from_millis(500));
+    // Long enough for the worker to find the server offline.
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(live_coverage(&directory), None);
+    assert_eq!(
+        fs::read_to_string(directory.join(transcript::ERROR_FILE)).ok(),
+        None,
+        "an offline server stopped the in-call transcript"
+    );
+
+    // The server is back where the device paired with it.
+    let (_server, heard_again) = serve_at(&server_dir, address);
+    let caught_up = Instant::now();
+    while live_coverage(&directory).is_none() {
+        assert!(
+            caught_up.elapsed() < Duration::from_secs(20),
+            "the in-call transcript never caught up"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    feed.flush();
+    drop(feed);
+    drop(rolling.finish());
+
+    assert!(heard.lock().unwrap().is_empty());
+    let heard_samples: usize = heard_again.lock().unwrap().iter().map(Vec::len).sum();
+    assert!(
+        heard_samples >= LIVE_SECONDS * 16_000,
+        "audio offered while the server was offline went missing: {heard_samples} samples"
+    );
+    assert!(!directory.join(transcript::ERROR_FILE).exists());
+    assert_no_local_model();
+}

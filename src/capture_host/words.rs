@@ -1,8 +1,10 @@
-//! A capture's words, on the dictation engine's loaded model or Apple's:
+//! A capture's words, on the dictation engine's loaded model, Apple's, or
+//! the paired Remote server's in Remote mode:
 //! in-memory samples for a short capture, or `audio.wav` read in pieces for a
 //! streamed one.
 
 pub(super) mod rolling;
+mod server;
 
 use std::path::Path;
 use std::sync::Weak;
@@ -66,16 +68,11 @@ impl ChosenTranscriber {
 
 impl Transcriber for ChosenTranscriber {
     fn transcribe(&self, audio: &RecordedAudio) -> anyhow::Result<Option<TranscriptData>> {
-        match crate::app_settings::capture_settings().transcriber {
-            crate::app_settings::CaptureTranscriber::Parakeet => self.hex().transcribe(audio),
-            #[cfg(target_os = "macos")]
-            crate::app_settings::CaptureTranscriber::Apple => {
-                AppleTranscriber::default().transcribe(audio)
-            }
-            // Apple's SpeechAnalyzer is macOS's; elsewhere it is Hex's model.
-            #[cfg(not(target_os = "macos"))]
-            crate::app_settings::CaptureTranscriber::Apple => self.hex().transcribe(audio),
+        #[cfg(target_os = "macos")]
+        if !uses_hex() {
+            return AppleTranscriber::default().transcribe(audio);
         }
+        self.hex().transcribe(audio)
     }
 
     fn transcribe_wav(
@@ -83,33 +80,70 @@ impl Transcriber for ChosenTranscriber {
         wav_path: &Path,
         duration_ms: u64,
     ) -> anyhow::Result<Option<TranscriptData>> {
-        match crate::app_settings::capture_settings().transcriber {
-            crate::app_settings::CaptureTranscriber::Parakeet => {
-                self.hex().transcribe_wav(wav_path, duration_ms)
-            }
-            #[cfg(target_os = "macos")]
-            crate::app_settings::CaptureTranscriber::Apple => {
-                AppleTranscriber::default().transcribe_wav(wav_path, duration_ms)
-            }
-            #[cfg(not(target_os = "macos"))]
-            crate::app_settings::CaptureTranscriber::Apple => {
-                self.hex().transcribe_wav(wav_path, duration_ms)
-            }
+        #[cfg(target_os = "macos")]
+        if !uses_hex() {
+            return AppleTranscriber::default().transcribe_wav(wav_path, duration_ms);
+        }
+        self.hex().transcribe_wav(wav_path, duration_ms)
+    }
+}
+
+/// Whether captures are heard by Hex's model rather than Apple's: always in
+/// Remote mode, where the paired server hears them, and off macOS, where
+/// Apple's SpeechAnalyzer isn't.
+fn uses_hex() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::transcription::mode::is_remote()
+            || crate::app_settings::capture_settings().transcriber
+                == crate::app_settings::CaptureTranscriber::Parakeet
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
+/// What hears a capture's words: the paired Remote server in Remote mode,
+/// otherwise the listener's engine.
+enum Hearer<'a> {
+    Engine(&'a Weak<TranscriptionEngine>),
+    Server(crate::remote::Connection),
+}
+
+impl Hearer<'_> {
+    fn words(&self, selection: &TranscriptionSelection, samples: Vec<f32>) -> Result<HeardPiece> {
+        match self {
+            Self::Engine(engine) => transcribe_words(engine, selection, samples),
+            Self::Server(connection) => server::words(connection, &samples),
         }
     }
 }
 
-/// Word-timed transcription on the dictation engine's loaded model. It holds
-/// the engine weakly, so a capture still writing never keeps it alive.
+/// Word-timed transcription on the dictation engine's loaded model, or the
+/// paired Remote server's in Remote mode. It holds the engine weakly, so a
+/// capture still writing never keeps it alive.
 struct HexTranscriber {
     engine: Option<Weak<TranscriptionEngine>>,
+}
+
+impl HexTranscriber {
+    /// `None` in Local mode before a listener started its engine.
+    fn hearer(&self) -> anyhow::Result<Option<Hearer<'_>>> {
+        match crate::remote::chunk_connection() {
+            Some(connection) => connection
+                .map(|connection| Some(Hearer::Server(connection)))
+                .map_err(|error| anyhow::anyhow!("{error:#}")),
+            None => Ok(self.engine.as_ref().map(Hearer::Engine)),
+        }
+    }
 }
 
 impl Transcriber for HexTranscriber {
     /// Word times are milliseconds from `audio.samples[0]`; the engine moves
     /// them onto the capture's clock and builds the segments.
     fn transcribe(&self, audio: &RecordedAudio) -> anyhow::Result<Option<TranscriptData>> {
-        let Some(engine) = &self.engine else {
+        let Some(hearer) = self.hearer()? else {
             return Ok(None);
         };
         let samples = if audio.sample_rate == SAMPLE_RATE {
@@ -120,10 +154,8 @@ impl Transcriber for HexTranscriber {
         };
         let (_, selection) = crate::app_settings::transcription_selection();
         let duration_ms = (samples.len() as u64) * 1_000 / u64::from(SAMPLE_RATE);
-        let piece = heard_words(samples, |samples| {
-            transcribe_words(engine, &selection, samples)
-        })
-        .map_err(|error| anyhow::anyhow!("{error:#}"))?;
+        let piece = heard_words(samples, |samples| hearer.words(&selection, samples))
+            .map_err(|error| anyhow::anyhow!("{error:#}"))?;
         let model_id = piece.model.unwrap_or(selection.model);
         Ok(Some(transcript(
             piece.text,
@@ -141,7 +173,7 @@ impl Transcriber for HexTranscriber {
         wav_path: &Path,
         _duration_ms: u64,
     ) -> anyhow::Result<Option<TranscriptData>> {
-        let Some(engine) = &self.engine else {
+        let Some(hearer) = self.hearer()? else {
             return Ok(None);
         };
         let (_, selection) = crate::app_settings::transcription_selection();
@@ -163,7 +195,7 @@ impl Transcriber for HexTranscriber {
             }
         };
         let joined = transcribe_pieces(&mut pieces, |piece| {
-            heard_words(piece, |piece| transcribe_words(engine, &selection, piece))
+            heard_words(piece, |piece| hearer.words(&selection, piece))
         })
         .map_err(|error| anyhow::anyhow!("{error:#}"))?;
         let model_id = joined.actual_model.unwrap_or(selection.model);

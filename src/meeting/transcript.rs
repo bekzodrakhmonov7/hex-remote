@@ -684,7 +684,7 @@ impl ChunkModel {
         if crate::desktop::process_exit::quitting() {
             return Ok(Chunked::Unavailable(eyre!("Hex is quitting")));
         }
-        if let Some(connection) = crate::remote::meeting_connection() {
+        if let Some(connection) = crate::remote::chunk_connection() {
             return Self::transcribe_remote(connection, samples, speech_bounds);
         }
         let engine = crate::transcription::engine::TranscriptionEngine::shared();

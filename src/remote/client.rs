@@ -299,15 +299,37 @@ pub(crate) struct ServerTranscript {
     pub(crate) model: Option<crate::transcription::models::TranscriptionModelId>,
 }
 
-/// What the server made of one meeting chunk.
+/// What the server made of audio that gives way to dictation: a meeting
+/// chunk or an Annotate piece.
 #[derive(Debug)]
-pub(crate) enum MeetingChunk {
+pub(crate) enum Background<T> {
     /// Its text with segment and word timings.
-    Heard(crate::transcription::transcript::Transcript),
+    Heard(T),
     /// Dictation came first; send it again.
     Preempted,
-    /// The server couldn't transcribe this chunk; later ones may go through.
+    /// The server couldn't transcribe this audio; later audio may go through.
     Failed(String),
+}
+
+impl<T> Background<T> {
+    /// What was heard, as `heard` reads it.
+    fn map<U>(self, heard: impl FnOnce(T) -> U) -> Background<U> {
+        match self {
+            Self::Heard(value) => Background::Heard(heard(value)),
+            Self::Preempted => Background::Preempted,
+            Self::Failed(reason) => Background::Failed(reason),
+        }
+    }
+}
+
+/// What the server made of one meeting chunk.
+pub(crate) type MeetingChunk = Background<crate::transcription::transcript::Transcript>;
+
+/// What the server heard in one Annotate piece, and with which model.
+#[derive(Debug)]
+pub(crate) struct HeardWords {
+    pub(crate) transcript: crate::transcription::transcript::Transcript,
+    pub(crate) model: Option<crate::transcription::models::TranscriptionModelId>,
 }
 
 /// How a clip's failure reads when the server didn't answer:
@@ -393,24 +415,48 @@ impl Connection {
     }
 
     /// Sends one 16 kHz chunk of a meeting track and waits for what the
-    /// server made of it. A server with no model ready yet counts as one
-    /// that didn't answer, so the meeting waits for it; any other refusal
-    /// (a revoked device, a protocol mismatch) holds for every chunk.
-    /// Nothing is written down on either side.
+    /// server made of it ([`Self::in_background`]).
     pub(crate) fn transcribe_meeting(&self, chunk: &[f32]) -> Result<MeetingChunk, Refused> {
-        let response = self.send_clip(protocol::TRANSCRIBE_MEETING, chunk)?;
+        self.in_background(protocol::TRANSCRIBE_MEETING, chunk)
+    }
+
+    /// Sends one 16 kHz piece of an Annotate capture and waits for its
+    /// words and the Server-wide model that heard them
+    /// ([`Self::in_background`]).
+    pub(crate) fn transcribe_words(
+        &self,
+        piece: &[f32],
+    ) -> Result<Background<HeardWords>, Refused> {
+        let heard = self.in_background::<protocol::Words>(protocol::TRANSCRIBE_WORDS, piece)?;
+        Ok(heard.map(|words| HeardWords {
+            transcript: words.transcript,
+            model: words.model.and_then(|model| model.parse().ok()),
+        }))
+    }
+
+    /// Sends `audio` to `path`, where it gives way to dictation, and waits
+    /// for what the server made of it. A server with no model ready yet
+    /// counts as one that didn't answer, so the audio waits for it; any
+    /// other refusal (a revoked device, a protocol mismatch) holds for all
+    /// audio. Nothing is written down on either side.
+    fn in_background<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        audio: &[f32],
+    ) -> Result<Background<T>, Refused> {
+        let response = self.send_clip(path, audio)?;
         let refusal = (response.status != 200)
             .then(|| serde_json::from_slice::<Refusal>(&response.body).ok())
             .flatten();
         match refusal {
-            Some(refusal) if refusal.error == protocol::PREEMPTED => Ok(MeetingChunk::Preempted),
+            Some(refusal) if refusal.error == protocol::PREEMPTED => Ok(Background::Preempted),
             Some(refusal) if refusal.error == protocol::NO_MODEL => {
                 Err(self.unreachable(&refusal.message))
             }
             Some(refusal) if refusal.error == protocol::TRANSCRIPTION_FAILED => {
-                Ok(MeetingChunk::Failed(refusal.message))
+                Ok(Background::Failed(refusal.message))
             }
-            _ => answer(&response).map(MeetingChunk::Heard),
+            _ => answer(&response).map(Background::Heard),
         }
     }
 

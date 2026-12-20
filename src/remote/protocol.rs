@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 /// Bump on any change a device or server of the previous version would
 /// misread.
-pub(crate) const PROTOCOL_VERSION: u32 = 3;
+pub(crate) const PROTOCOL_VERSION: u32 = 4;
 pub(crate) const PROTOCOL_HEADER: &str = "Hex-Protocol";
 /// `Authorization: Hex <device id>.<device key>`.
 pub(crate) const AUTHORIZATION_SCHEME: &str = "Hex";
@@ -27,7 +27,14 @@ pub(crate) const TRANSCRIBE: &str = "/v1/transcribe";
 /// dictation from every Paired device: one sent first answers 503
 /// [`PREEMPTED`], and the device sends the chunk again.
 pub(crate) const TRANSCRIBE_MEETING: &str = "/v1/transcribe/meeting";
-/// The refusal a meeting chunk gets when dictation came first.
+/// One piece of an Annotate capture in, as [`TRANSCRIBE`] carries a clip;
+/// its text with the model's own word timings out ([`Words`]). It gives way
+/// to dictation as [`TRANSCRIBE_MEETING`] does.
+pub(crate) const TRANSCRIBE_WORDS: &str = "/v1/transcribe/words";
+/// Every request that carries audio.
+pub(crate) const CARRIES_AUDIO: [&str; 3] = [TRANSCRIBE, TRANSCRIBE_MEETING, TRANSCRIBE_WORDS];
+/// The refusal a meeting chunk or Annotate piece gets when dictation came
+/// first.
 pub(crate) const PREEMPTED: &str = "preempted";
 /// The refusal of a clip while the server has no speech model ready.
 pub(crate) const NO_MODEL: &str = "no-model";
@@ -143,6 +150,18 @@ pub(crate) struct Transcript {
     pub(crate) text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) language: Option<String>,
+    /// The Server-wide model that heard it, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) model: Option<String>,
+}
+
+/// What [`TRANSCRIBE_WORDS`] answers: the piece's text and word timings,
+/// and the Server-wide model that heard it. The server keeps none of it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Words {
+    #[serde(flatten)]
+    pub(crate) transcript: crate::transcription::transcript::Transcript,
     /// The Server-wide model that heard it, by id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) model: Option<String>,

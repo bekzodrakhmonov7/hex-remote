@@ -5,6 +5,8 @@
 //! SPAKE2) and Paired devices' keys, over TLS whose certificate each device
 //! pinned at Pairing, and both sides check the protocol version every time.
 
+#[cfg(test)]
+mod annotate_tests;
 pub(crate) mod cli;
 mod client;
 #[cfg(test)]
@@ -33,7 +35,9 @@ use color_eyre::eyre::{Result, eyre};
 
 use crate::app_settings::{AppSettings, RemoteServer, TranscriptionMode};
 use crate::transcription::engine::TranscriptionEngine;
-pub(crate) use client::{Connection, MeetingChunk, Refused, unreachable_failure};
+pub(crate) use client::{
+    Background, Connection, HeardWords, MeetingChunk, Refused, unreachable_failure,
+};
 pub(crate) use protocol::{Preparing, ServerModel, ServerModels, Stage};
 
 /// The engine a listener transcribes on in Remote mode, whose every clip the
@@ -48,10 +52,12 @@ pub(crate) fn device_engine(
         .then(|| connection(server).and_then(TranscriptionEngine::start_remote))
 }
 
-/// Where meeting chunks go in Remote mode: the paired server as settings
-/// last published it; `None` in Local mode, where meetings use a local
-/// model. A meeting never falls back to one in Remote mode.
-pub(crate) fn meeting_connection() -> Option<Result<Connection>> {
+/// Where meeting chunks and Annotate pieces go in Remote mode: the paired
+/// server as settings last published it, straight from the thread that
+/// needs them, so an upload never holds up this device's engine; `None` in
+/// Local mode, where they use a local model. Neither ever falls back to one
+/// in Remote mode.
+pub(crate) fn chunk_connection() -> Option<Result<Connection>> {
     crate::transcription::mode::is_remote()
         .then(|| connection(crate::transcription::mode::paired().as_ref()))
 }
