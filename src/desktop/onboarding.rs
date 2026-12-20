@@ -19,7 +19,17 @@ use objc2::runtime::{AnyClass, Bool};
 #[cfg(target_os = "macos")]
 use objc2_foundation::NSString;
 
+use crate::app_settings::TranscriptionMode;
 use crate::transcription::models::TranscriptionSelection;
+
+mod choice;
+mod settings_focus;
+pub use choice::opening_step;
+// macOS alone returns from System Settings.
+#[cfg_attr(not(target_os = "macos"), allow(unused_imports))]
+pub use settings_focus::{
+    ReturnFromSettings, STALE_SIDE_BY_SIDE_DELAY, SettingsFocus, StalePermissionTracker,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PermissionState {
@@ -106,11 +116,23 @@ pub fn permission_warnings(status: SetupStatus) -> Vec<PermissionWarning> {
     warnings
 }
 
-/// The first-run tour, in order. `Setup` holds every permission on one
-/// screen; `TryIt` is a practice dictation into a field in the window. The
-/// speech model downloads in the background from the moment the tour opens.
+/// The first-run tour, in order. A new install first chooses Transcription
+/// mode (`Choose`); Remote then pairs with the server through the `Remote*`
+/// steps ([`choice`]). `Setup` holds every permission on one screen; `TryIt`
+/// is a practice dictation into a field in the window. In Local mode the
+/// speech model downloads in the background from the moment the tour passes
+/// the choice.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Step {
+    /// "On this device" or "On my server", before anything downloads.
+    Choose,
+    /// Remote: install Hex on the server and run `hex serve`.
+    RemoteGuide,
+    RemoteAddress,
+    /// Remote: the code `hex serve` printed, then Pairing.
+    RemoteCode,
+    /// Remote: a Model for the server, while it has none ready.
+    RemoteModel,
     Welcome,
     Setup,
     TryIt,
@@ -204,6 +226,12 @@ pub enum Input {
     /// A relaunch requested by the tour could not start, so Restart or Reopen
     /// stays available.
     RelaunchFailed,
+    /// The first launch's choice of Transcription mode.
+    Choose(TranscriptionMode),
+    /// Back to that choice from a Remote step.
+    Back,
+    /// Pairing with the Remote server succeeded.
+    Paired,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -225,6 +253,10 @@ pub enum Effect {
     Relaunch,
     /// Close the tour.
     Finish,
+    /// Save the Transcription mode just chosen.
+    SetMode(TranscriptionMode),
+    /// Pair with the address and code entered.
+    Pair,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -386,6 +418,8 @@ impl Flow {
 
     pub fn on(&mut self, input: Input) -> Effect {
         match input {
+            Input::Choose(_) | Input::Back | Input::Paired => self.choice(input),
+            Input::Continue if self.choosing() => self.choice(input),
             Input::Continue => self.primary(),
             Input::Skip if self.step == Step::TryIt => self.advance(),
             Input::Skip => Effect::None,
@@ -532,9 +566,13 @@ impl Flow {
             && !self.download_held
             && !self.pick_failed
             && !self.remote
+            && !self.choosing()
         {
             self.download_requested = true;
             return Effect::DownloadModel;
+        }
+        if self.step == Step::RemoteModel && status.transcription_model {
+            self.step = self.forward_from(Step::Setup);
         }
         if std::mem::take(&mut self.advance_due) && self.step == Step::Setup {
             return Effect::AdvanceSoon;
@@ -606,6 +644,7 @@ impl Flow {
             // the whole tour.
             SetupItem::Model
                 if !self.remote
+                    && !self.choosing()
                     && !self.status.transcription_model
                     && self.model.downloading.is_none() =>
             {
@@ -728,145 +767,6 @@ pub fn default_mac_bundle_id(test_build: Option<&str>) -> &'static str {
         "anomaly.hex.test"
     } else {
         "anomaly.hex"
-    }
-}
-
-/// How long after returning from System Settings an asked permission must stay
-/// untrusted before Hex offers `"Still grey? Fix it"`.
-pub const STALE_RETURN_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
-/// Fallback when System Settings stayed side-by-side without taking focus (such
-/// as under a tiling window manager) while Hex remained active and untrusted.
-pub const STALE_SIDE_BY_SIDE_DELAY: std::time::Duration = std::time::Duration::from_secs(6);
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SettingsFocus {
-    pub settings_open: bool,
-    pub settings_frontmost: bool,
-    pub hex_active: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-enum PermissionAsk {
-    #[default]
-    Idle,
-    /// Asked at `at`; System Settings has not taken focus yet.
-    Asked { at: std::time::Instant },
-    /// System Settings was seen active (or open while Hex was inactive);
-    /// `returned_at` tracks the return grace window once focus leaves Settings.
-    SeenSettings {
-        returned_at: Option<std::time::Instant>,
-    },
-    /// Remained untrusted past the grace window.
-    Stale,
-}
-
-/// Tracks one asked permission across System Settings focus changes so Hex
-/// offers `"Still grey? Fix it"` only after the person went to System Settings,
-/// came back (or closed it), and Hex is still untrusted.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct StalePermissionTracker {
-    state: PermissionAsk,
-}
-
-impl StalePermissionTracker {
-    pub fn note_asked(&mut self, now: std::time::Instant) {
-        self.state = PermissionAsk::Asked { at: now };
-    }
-
-    pub fn clear(&mut self) {
-        self.state = PermissionAsk::Idle;
-    }
-
-    pub const fn is_waiting(&self) -> bool {
-        !matches!(self.state, PermissionAsk::Idle)
-    }
-
-    pub fn poll(&mut self, now: std::time::Instant, untrusted: bool, focus: SettingsFocus) -> bool {
-        if !untrusted {
-            self.clear();
-            return false;
-        }
-        // While System Settings' window is open and Hex is inactive (including
-        // during Touch ID / password sheets or dragging from Finder), the
-        // person has not returned to Hex yet.
-        let away_in_settings =
-            focus.settings_open && (focus.settings_frontmost || !focus.hex_active);
-        match self.state {
-            PermissionAsk::Idle => false,
-            PermissionAsk::Stale => true,
-            PermissionAsk::Asked { at } => {
-                if away_in_settings {
-                    self.state = PermissionAsk::SeenSettings { returned_at: None };
-                    false
-                } else if focus.hex_active
-                    && now.saturating_duration_since(at) >= STALE_SIDE_BY_SIDE_DELAY
-                {
-                    self.state = PermissionAsk::Stale;
-                    true
-                } else {
-                    false
-                }
-            }
-            PermissionAsk::SeenSettings { returned_at } => {
-                if away_in_settings {
-                    self.state = PermissionAsk::SeenSettings { returned_at: None };
-                    false
-                } else {
-                    let returned_at = returned_at.unwrap_or(now);
-                    if now.saturating_duration_since(returned_at) >= STALE_RETURN_DELAY {
-                        self.state = PermissionAsk::Stale;
-                        true
-                    } else {
-                        self.state = PermissionAsk::SeenSettings {
-                            returned_at: Some(returned_at),
-                        };
-                        false
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// How long after a grant System Settings may take to come back to the
-/// front (an authentication sheet closing) before Hex stops waiting to
-/// return.
-pub const RETURN_FROM_SETTINGS_WINDOW: std::time::Duration = std::time::Duration::from_secs(3);
-
-/// Brings Hex back after the person grants an asked permission in System
-/// Settings, so the tour is in front again. Hex returns only while System
-/// Settings is still the frontmost app: someone who moved on to another app
-/// keeps it.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ReturnFromSettings {
-    granted_at: Option<std::time::Instant>,
-}
-
-impl ReturnFromSettings {
-    pub fn note_granted(&mut self, now: std::time::Instant) {
-        self.granted_at = Some(now);
-    }
-
-    pub const fn is_pending(&self) -> bool {
-        self.granted_at.is_some()
-    }
-
-    /// Whether to bring Hex forward now.
-    pub fn poll(&mut self, now: std::time::Instant, focus: SettingsFocus) -> bool {
-        let Some(granted_at) = self.granted_at else {
-            return false;
-        };
-        if focus.hex_active
-            || now.saturating_duration_since(granted_at) > RETURN_FROM_SETTINGS_WINDOW
-        {
-            self.granted_at = None;
-            return false;
-        }
-        if focus.settings_frontmost {
-            self.granted_at = None;
-            return true;
-        }
-        false
     }
 }
 
@@ -1030,7 +930,13 @@ pub fn saved_step() -> Option<Step> {
 
 pub(crate) fn record_step_at(directory: &Path, step: Step) -> color_eyre::Result<()> {
     let name = match step {
-        Step::Welcome => "welcome",
+        // A tour quit before its choice was made, or mid-Pairing, asks again.
+        Step::Choose
+        | Step::RemoteGuide
+        | Step::RemoteAddress
+        | Step::RemoteCode
+        | Step::RemoteModel
+        | Step::Welcome => "welcome",
         Step::Setup => "setup",
         Step::TryIt => "try-it",
         Step::Done => "done",

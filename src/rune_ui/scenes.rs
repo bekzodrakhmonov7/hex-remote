@@ -447,6 +447,16 @@ pub(super) const SCENES: &[Scene] = &[
         first_run(ui, FirstRun::Failed, Page::Download);
         onboarding_kit::live::continue_without_model(ui);
     }),
+    // The first launch's choice of Transcription mode, and the Remote steps.
+    ("onboarding-choice", remote_fixtures::choice),
+    ("onboarding-remote-guide", remote_fixtures::guide),
+    ("onboarding-remote-address", remote_fixtures::address),
+    ("onboarding-remote-code", remote_fixtures::code),
+    (
+        "onboarding-remote-code-failed",
+        remote_fixtures::code_refused,
+    ),
+    ("onboarding-remote-model", remote_fixtures::server_model),
     ("onboarding-model-found", found::listed),
     ("onboarding-model-found-downloading", found::loading),
     ("onboarding-model-found-recommended", found::present),

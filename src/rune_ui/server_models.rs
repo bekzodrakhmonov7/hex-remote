@@ -106,6 +106,20 @@ fn fingerprint(ui: &Ui) -> Option<String> {
         .map(|server| server.fingerprint.clone())
 }
 
+/// Asks the server for its Models again, after a request that failed.
+pub(super) fn refresh(ui: &mut Ui) {
+    ui.server_models.error = None;
+    request(ui, Duration::ZERO, None);
+}
+
+/// Whether the paired server has a Model ready: its Server-wide model is on
+/// the server and no change is under way.
+pub(super) fn ready(ui: &Ui) -> bool {
+    ui.server_models.list.as_ref().is_some_and(|list| {
+        list.preparing.is_none() && list.selected_model().is_some_and(|model| model.installed)
+    })
+}
+
 /// Asks the server to make `model` the Server-wide model.
 fn choose(ui: &mut Ui, model: String) {
     ui.server_models.error = None;
@@ -140,7 +154,9 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         .list
         .as_ref()
         .is_some_and(|list| list.preparing.is_some());
-    if following && ui.is_modal(Modal::ServerModels) {
+    let watching =
+        ui.is_modal(Modal::ServerModels) || super::remote_onboarding::picking_server_model(ui);
+    if following && watching {
         request(ui, FOLLOW_EVERY, None);
     }
     true
@@ -229,15 +245,10 @@ fn panel(ui: &Ui, p: Paint) -> El {
                 Tone::Danger,
             ));
         }
-        let rows: Vec<El> = list
-            .models
-            .iter()
-            .map(|model| model_row(ui, p, list, model))
-            .collect();
         body.push(modal_scroll_body(
             p,
             "server-models-body",
-            vec![card(p, "server-models-list", rows)],
+            vec![card(p, "server-models-list", rows(ui, p, list))],
         ));
     }
     modal_panel_under(
@@ -258,6 +269,14 @@ fn panel(ui: &Ui, p: Paint) -> El {
             .default_button(),
         ],
     )
+}
+
+/// The server's Models, one row each, for the picker and the first run.
+pub(super) fn rows(ui: &Ui, p: Paint, list: &ServerModels) -> Vec<El> {
+    list.models
+        .iter()
+        .map(|model| model_row(ui, p, list, model))
+        .collect()
 }
 
 /// One Model: In use, its download on the server, or Use / Download.
@@ -325,6 +344,39 @@ fn progress(p: Paint, name: &str, fraction: Option<f32>) -> El {
 /// A fixture of Remote mode paired with "Studio", whose server shares its
 /// model with two devices and downloads Whisper turbo.
 pub(super) fn fixture(ui: &mut Ui, open: bool) {
+    use crate::transcription::models::TranscriptionModelId;
+    let mut list = fixture_list(ui, 2);
+    list.selected = Some(
+        TranscriptionModelId::ParakeetUnifiedEnglish
+            .as_str()
+            .to_owned(),
+    );
+    list.models[0].installed = true;
+    list.models[3].installed = true;
+    ui.server_models = ServerPicker {
+        list: Some(list),
+        listed_for: fingerprint(ui),
+        ..ServerPicker::default()
+    };
+    if open {
+        ui.open_modal(Modal::ServerModels);
+    }
+}
+
+/// A fixture of a newly paired "Studio" with no Model yet, downloading
+/// Whisper turbo for its first device.
+pub(super) fn fixture_without_model(ui: &mut Ui) {
+    let list = fixture_list(ui, 1);
+    ui.server_models = ServerPicker {
+        list: Some(list),
+        listed_for: fingerprint(ui),
+        ..ServerPicker::default()
+    };
+}
+
+/// Remote mode paired with "Studio", which lists four Models, none on it,
+/// and downloads Whisper turbo.
+fn fixture_list(ui: &mut Ui, devices: usize) -> ServerModels {
     use crate::transcription::models::{TranscriptionModelId, definition};
     ui.settings.transcription_mode = TranscriptionMode::Remote;
     ui.settings.remote_server = Some(crate::app_settings::RemoteServer {
@@ -332,45 +384,34 @@ pub(super) fn fixture(ui: &mut Ui, open: bool) {
         name: "Studio".into(),
         fingerprint: "00".repeat(32),
     });
-    let entry = |id: TranscriptionModelId, installed: bool| {
+    let entry = |id: TranscriptionModelId| {
         let model = definition(id);
         ServerModel {
             id: id.as_str().to_owned(),
             name: model.name.to_string(),
             bytes: model.download_bytes(),
-            installed,
+            installed: false,
         }
     };
-    let whisper = entry(TranscriptionModelId::WhisperLargeV3Turbo, false);
+    let whisper = entry(TranscriptionModelId::WhisperLargeV3Turbo);
     let preparing = crate::remote::Preparing {
         model: whisper.id.clone(),
         stage: Stage::Downloading,
         downloaded_bytes: whisper.bytes.unwrap_or_default() * 2 / 5,
         total_bytes: whisper.bytes,
     };
-    ui.server_models = ServerPicker {
-        list: Some(ServerModels {
-            name: "Studio".into(),
-            devices: 2,
-            selected: Some(
-                TranscriptionModelId::ParakeetUnifiedEnglish
-                    .as_str()
-                    .to_owned(),
-            ),
-            language: "en".into(),
-            models: vec![
-                entry(TranscriptionModelId::ParakeetUnifiedEnglish, true),
-                entry(TranscriptionModelId::CohereTranscribe2, false),
-                whisper,
-                entry(TranscriptionModelId::ParakeetV3, true),
-            ],
-            preparing: Some(preparing),
-            error: None,
-        }),
-        listed_for: fingerprint(ui),
-        ..ServerPicker::default()
-    };
-    if open {
-        ui.open_modal(Modal::ServerModels);
+    ServerModels {
+        name: "Studio".into(),
+        devices,
+        selected: None,
+        language: "en".into(),
+        models: vec![
+            entry(TranscriptionModelId::ParakeetUnifiedEnglish),
+            entry(TranscriptionModelId::CohereTranscribe2),
+            whisper,
+            entry(TranscriptionModelId::ParakeetV3),
+        ],
+        preparing: Some(preparing),
+        error: None,
     }
 }

@@ -1,11 +1,13 @@
 //! Remote mode's fixtures: the listener reporting Server unreachable, the
-//! prompt the dictation shortcut opens then, and the server's Models.
+//! prompt the dictation shortcut opens then, the server's Models, and the
+//! first launch's choice of Transcription mode with its Remote steps.
 
-use super::super::server_models;
 use super::super::server_unreachable::{self, Step};
 use super::super::{Pane, Ui};
+use super::super::{remote_onboarding, server_models};
 use super::portal_fixture;
 use crate::desktop::host::ListenerStatus;
+use crate::desktop::onboarding::Step as TourStep;
 
 /// General with the listener on and the paired server not answering.
 pub(in crate::rune_ui) fn status(ui: &mut Ui) {
@@ -40,4 +42,40 @@ pub(in crate::rune_ui) fn models_row(ui: &mut Ui) {
 pub(in crate::rune_ui) fn models_picker(ui: &mut Ui) {
     models_row(ui);
     server_models::fixture(ui, true);
+}
+
+/// A new install's first screen: "On this device" or "On my server".
+pub(in crate::rune_ui) fn choice(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture(ui, TourStep::Choose);
+}
+
+/// On my server: how to start `hex serve`.
+pub(in crate::rune_ui) fn guide(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture(ui, TourStep::RemoteGuide);
+}
+
+/// The server's address, typed.
+pub(in crate::rune_ui) fn address(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture(ui, TourStep::RemoteAddress);
+}
+
+/// The pairing code, typed.
+pub(in crate::rune_ui) fn code(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture(ui, TourStep::RemoteCode);
+}
+
+/// The server refused the pairing code.
+pub(in crate::rune_ui) fn code_refused(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture_refused(ui);
+}
+
+/// Paired with a server that has no Model yet, downloading the one picked.
+pub(in crate::rune_ui) fn server_model(ui: &mut Ui) {
+    *ui = portal_fixture();
+    remote_onboarding::fixture(ui, TourStep::RemoteModel);
 }

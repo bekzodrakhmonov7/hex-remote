@@ -90,6 +90,32 @@ pub(crate) fn connection(server: Option<&RemoteServer>) -> Result<Connection> {
     Ok(Connection::new(server, credentials, protocol::PROTOCOL_VERSION).saved_at(path))
 }
 
+/// Pairing from this device: proves `code` (the one `hex serve` printed) to
+/// the server at `address`, saves this device's key at `key_path`, and
+/// returns the server to save in settings. `hex remote pair` and the first
+/// launch's Remote steps both pair through this.
+pub(crate) fn pair_device(
+    address: &str,
+    code: &str,
+    name: Option<String>,
+    key_path: &Path,
+) -> Result<RemoteServer> {
+    let code = pairing::Code::parse(code)
+        .ok_or_else(|| eyre!("A pairing code is the 6 digits `hex serve` printed."))?;
+    let name = name
+        .or_else(host_name)
+        .unwrap_or_else(|| "Hex device".into());
+    let paired = client::pair(address.trim(), &code, &name, protocol::PROTOCOL_VERSION)
+        .map_err(|error| eyre!("{error}"))?;
+    paired.credentials.save(key_path)?;
+    Ok(paired.server)
+}
+
+/// [`pair_device`] with this device's own key file.
+pub(crate) fn pair_this_device(address: &str, code: &str) -> Result<RemoteServer> {
+    pair_device(address, code, None, &client::Credentials::default_path()?)
+}
+
 /// Forget: this device stops trusting its paired server. Saves `settings`
 /// without the server (its address, name, and pinned fingerprint) through
 /// `save`, then removes the device key, so status reads "No server paired"

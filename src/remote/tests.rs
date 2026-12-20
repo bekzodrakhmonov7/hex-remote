@@ -241,3 +241,31 @@ fn saved_credentials_belong_to_one_server() {
         assert_eq!(mode & 0o077, 0, "the device key is owner-only");
     }
 }
+
+#[test]
+fn pairing_from_this_device_saves_its_key_and_names_the_server() {
+    let dir = TempDir::new("pair-device");
+    let server = serve(&dir);
+    let keys = TempDir::new("pair-device-keys");
+    let key_path = keys.path().join("remote-device.json");
+    let code = server.pairing_code().unwrap().display();
+    let paired = super::pair_device(
+        &format!(" {} ", address(&server)),
+        &code,
+        Some("Laptop".into()),
+        &key_path,
+    )
+    .unwrap();
+    assert_eq!(paired.name, "Studio");
+    assert_eq!(paired.fingerprint, server.fingerprint());
+    assert!(
+        Credentials::load_for(&key_path, &paired.fingerprint).is_some(),
+        "the device key is saved for the pinned server"
+    );
+
+    let refused = super::pair_device(&address(&server), "12", None, &key_path).unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("6 digits"),
+        "a code that isn't one says so: {refused:#}"
+    );
+}

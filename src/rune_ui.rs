@@ -96,6 +96,7 @@ mod picker;
 mod platform;
 mod platform_settings;
 mod practice;
+mod remote_onboarding;
 mod scenes;
 #[cfg(hex_capture)]
 mod scrawl;
@@ -593,6 +594,8 @@ pub(crate) struct Ui {
     sound_sets: sound_sets::SoundSets,
     server_prompt: server_unreachable::Prompt,
     server_models: server_models::ServerPicker,
+    /// The first launch's Remote steps (address, code, Pairing).
+    remote_setup: remote_onboarding::RemoteSetup,
     /// Meetings › Settings' Calls sheet and the calls Hex has seen.
     calls: calls::Calls,
     /// Meetings › Computer audio's app and output lists (Labs).
@@ -751,6 +754,7 @@ impl Ui {
             sound_sets: sound_sets::SoundSets::default(),
             server_prompt: server_unreachable::Prompt::default(),
             server_models: server_models::ServerPicker::default(),
+            remote_setup: remote_onboarding::RemoteSetup::default(),
             calls: calls::Calls::default(),
             meeting_audio: meetings::audio_source::Listing::default(),
             #[cfg(hex_capture)]
@@ -1506,6 +1510,7 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= calls::poll(ui, clock, on_screen);
     changed |= server_unreachable::poll(ui);
     changed |= server_models::poll(ui);
+    changed |= remote_onboarding::poll(ui);
     #[cfg(hex_capture)]
     {
         changed |= scrawl::routing_rules::poll(ui, clock, on_screen);
@@ -1634,6 +1639,7 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
     if let Some(first_run) = onboarding_kit::live::overlay(ui, p, cx.is_reduced_motion()) {
         layer.push(first_run);
     }
+    layer.extend(remote_onboarding::overlay(ui, p));
     find_popover::layer(ui, p, window_lifecycle::viewport_size(cx), &mut layer);
     // A file drag shows over everything else in the window, the first run
     // included.

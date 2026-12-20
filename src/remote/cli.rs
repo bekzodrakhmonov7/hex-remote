@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use color_eyre::eyre::{Result, WrapErr, eyre};
 
 use super::client::{self, Credentials, ServerState};
-use super::pairing::Code;
 use super::protocol::PROTOCOL_VERSION;
 use super::serve::{CODE_LIFETIME, ServeConfig, Server};
 use super::server_files::{Device, Devices, Revocation};
@@ -79,24 +78,15 @@ pub(crate) fn serve(listen: SocketAddr, name: Option<String>) -> Result<()> {
 /// `hex remote pair`: pairs, then saves the device key (owner-only) and the
 /// server's address, name, and fingerprint (settings.json).
 pub(crate) fn pair(address: &str, code: &str, name: Option<String>) -> Result<()> {
-    let code = Code::parse(code)
-        .ok_or_else(|| eyre!("A pairing code is the 6 digits `hex serve` printed."))?;
-    let name = name
-        .or_else(super::host_name)
-        .unwrap_or_else(|| "Hex device".into());
-    let paired = client::pair(address, &code, &name, PROTOCOL_VERSION)
-        .map_err(|error| eyre!("Couldn't pair: {error}"))?;
+    let server = super::pair_device(address, code, name, &Credentials::default_path()?)
+        .map_err(|error| eyre!("Couldn't pair: {error:#}"))?;
     let before = AppSettings::load()?;
-    paired.credentials.save(&Credentials::default_path()?)?;
     let mut after = before.clone();
-    after.remote_server = Some(paired.server.clone());
+    after.remote_server = Some(server.clone());
     before
         .update(&after)
         .wrap_err("couldn't save the paired server")?;
-    println!(
-        "Paired with “{}” at {}.",
-        paired.server.name, paired.server.address
-    );
+    println!("Paired with “{}” at {}.", server.name, server.address);
     if before.transcription_mode == TranscriptionMode::Local {
         println!(
             "Transcription stays on this device until you run: hex settings set transcription_mode remote"

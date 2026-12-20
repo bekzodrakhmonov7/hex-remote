@@ -33,9 +33,10 @@ impl Tour {
         }
     }
 
-    /// The tour from Welcome, as on a new install: Run setup again.
+    /// The tour from Welcome: Run setup again, for someone who finished it
+    /// and so made the choice of Transcription mode long ago.
     pub(super) fn replay(settings: &AppSettings, platform: &PlatformState) -> Tour {
-        let ready = super::picker::Picker::default().selected_ready(settings);
+        let ready = launch_model_ready(settings);
         Tour::new(Flow::new(
             Step::Welcome,
             platform.setup_status(ready),
@@ -44,9 +45,23 @@ impl Tour {
         ))
     }
 
-    /// The tour when this run still needs it.
+    /// A first launch at the choice of Transcription mode.
+    pub(super) fn choosing(
+        status: crate::desktop::onboarding::SetupStatus,
+        platform: &PlatformState,
+    ) -> Tour {
+        Tour::new(Flow::new(
+            Step::Choose,
+            status,
+            platform.caps.permissions,
+            platform.caps.practice_dictation,
+        ))
+    }
+
+    /// The tour when this run still needs it: at the choice of
+    /// Transcription mode on a new install (`opening_step`).
     pub(super) fn start(settings: &AppSettings, platform: &PlatformState) -> Option<Tour> {
-        let ready = super::picker::Picker::default().selected_ready(settings);
+        let ready = launch_model_ready(settings);
         let status = platform.setup_status(ready);
         let completed = crate::desktop::onboarding::completion_recorded();
         let resume = crate::desktop::onboarding::take_resume();
@@ -55,7 +70,11 @@ impl Tour {
             .flatten();
         (resume.is_some() || (!completed && (!status.ready() || saved.is_some()))).then(|| {
             Tour::new(Flow::new(
-                resume.or(saved).unwrap_or(Step::Welcome),
+                crate::desktop::onboarding::opening_step(
+                    resume.or(saved),
+                    completed,
+                    crate::desktop::onboarding::model_installed(&settings.transcription),
+                ),
                 status,
                 platform.caps.permissions,
                 platform.caps.practice_dictation,
@@ -64,7 +83,20 @@ impl Tour {
     }
 }
 
+/// Whether the model is ready as a launch reads it: the server's is not
+/// known yet in Remote mode, so it waits for the server's answer.
+fn launch_model_ready(settings: &AppSettings) -> bool {
+    settings.transcription_mode == crate::app_settings::TranscriptionMode::Local
+        && super::picker::Picker::default().selected_ready(settings)
+}
+
+/// Whether the model dictation uses is ready, and the download of a local
+/// one. In Remote mode that is the paired server's Model, and nothing
+/// downloads here.
 pub(super) fn progress(ui: &Ui) -> (bool, ModelProgress) {
+    if remote(ui) {
+        return (super::server_models::ready(ui), ModelProgress::default());
+    }
     let ready = ui.picker.selected_ready(&ui.settings);
     let selected = crate::transcription::models::validate(&ui.settings.transcription).ok();
     let transcription = ui.view.as_ref().map(|view| &view.transcription);
@@ -165,7 +197,7 @@ pub(super) fn input(ui: &mut Ui, input: Input) {
 }
 
 /// Transcription mode is Remote: the tour downloads nothing here.
-fn remote(ui: &Ui) -> bool {
+pub(super) fn remote(ui: &Ui) -> bool {
     ui.settings.transcription_mode == crate::app_settings::TranscriptionMode::Remote
 }
 
@@ -222,6 +254,8 @@ fn apply(ui: &mut Ui, effect: Effect) {
         )),
         Effect::Relaunch => ui.ask(PlatformRequest::Relaunch),
         Effect::Finish => close(ui, true),
+        Effect::SetMode(mode) => super::remote_onboarding::set_mode(ui, mode),
+        Effect::Pair => super::remote_onboarding::pair(ui),
         Effect::None => {}
     }
 }
