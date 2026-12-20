@@ -94,7 +94,11 @@ hex
 ├── completions <shell>            print a completion script for hex
 ├── logs [--process] [-n N] [-f]   tail live.ndjson (or process.log); no running Hex needed
 ├── serve [--listen A] [--name N]  run Hex headless as a Remote server for Paired devices (below)
-└── remote pair <address> <code> [--name N]  pair this device with a `hex serve` (below)
+│   ├── devices                    list the Paired devices
+│   └── revoke <name>              end a Paired device's Pairing
+└── remote
+    ├── pair <address> <code> [--name N]  pair this device with a `hex serve` (below)
+    └── forget                     forget the paired server: this device's key and pinned certificate
 ```
 
 `dictation start` locks the recording, as a double tap would: `dictation stop`
@@ -479,7 +483,7 @@ the model doesn't take (`invalid-value`) or a model that isn't installed
 (`no-previous-transcript`). There is no model override: another model would
 need a second copy in memory beside dictation's.
 
-## `hex serve` and `hex remote pair`
+## `hex serve`, `hex remote pair`, and ending a Pairing
 
 `hex serve` runs Hex headless as a Remote server (`GLOSSARY.md`, ADR 0001):
 the transcription engine and speech detector run here in Local mode, and it
@@ -501,6 +505,19 @@ server's address, name, and fingerprint as the read-only
 `<Application Support>/hex/remote-server-key.json`. It leaves Transcription
 mode as it is. Every request states a protocol version; when the two differ,
 the side with the older one is named.
+
+Either side can end a Pairing. On the server, `hex serve devices` lists the
+Paired devices (name, id, and when they paired) and `hex serve revoke <name>`
+removes one (by id when two share a name). A running `hex serve` reads its
+Paired devices on every request, so the revoked device's next request is
+refused and reads "This device is no longer paired with the Remote server",
+and `hex status` shows its server as `not-paired`. On the device,
+`hex remote forget` removes the device key and the `remote_server.*`
+settings (settings first, so a failed save keeps the pairing whole), so the
+listener reads `No server paired` in Remote mode once it restarts; a Hex
+already running refuses to send anything more to the forgotten server. It
+leaves Transcription mode as it is, and the server lists the device until it
+is revoked there.
 
 With `transcription_mode` `remote` and a paired server, the listener (on
 every OS) loads no model and creates no model or speech detector file: each

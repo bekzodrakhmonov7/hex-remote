@@ -204,7 +204,7 @@ fn a_device_the_server_doesnt_know_is_refused_before_any_audio_is_heard() {
         .unwrap()
         .wait()
         .unwrap_err();
-    assert!(error.contains("no longer knows this device"), "{error}");
+    assert!(error.contains("no longer paired"), "{error}");
     assert!(heard.lock().unwrap().is_empty());
 }
 

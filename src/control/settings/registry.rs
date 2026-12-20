@@ -106,7 +106,7 @@ const fn dev(name: &'static str, kind: Kind, about: &'static str) -> Key {
 }
 
 const UNIT: Kind = Kind::Number { min: 0.0, max: 1.0 };
-const PAIRING: &str = "pair with a server with `hex remote pair <address> <code>`";
+const PAIRING: &str = "pair with a server with `hex remote pair <address> <code>`, or forget it with `hex remote forget`";
 const MODEL_CHANGE: &str = "change the transcription model with `hex model use`";
 
 pub(super) const KEYS: &[Key] = &[

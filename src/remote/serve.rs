@@ -71,7 +71,7 @@ struct State {
     protocol: u32,
     fingerprint: String,
     tls: Arc<ServerConfig>,
-    devices: Mutex<Devices>,
+    devices: Devices,
     pairing: Mutex<Pairing>,
     engine: Arc<TranscriptionEngine>,
     /// The Server-wide model and its change under way: a clip still asks
@@ -121,7 +121,7 @@ impl Server {
             protocol: config.protocol,
             fingerprint: identity.fingerprint.clone(),
             tls: Arc::new(tls),
-            devices: Mutex::new(devices),
+            devices,
             pairing: Mutex::new(Pairing {
                 code: Some(ActiveCode {
                     code: code.clone(),
@@ -438,7 +438,7 @@ fn route(state: &State, request: &Request) -> Reply {
         _ if !authenticated(state, request) => Reply::refuse(
             401,
             "unauthorized",
-            "This device isn't paired with this server.",
+            "This device isn't paired with this server, or its pairing was revoked.",
         ),
         ("GET", protocol::HEALTH) => Reply::json(&Health {
             protocol: state.protocol,
@@ -516,7 +516,7 @@ fn transcribe(state: &State, body: &[u8]) -> Reply {
 
 /// The Models, the Server-wide model, and how many Paired devices share it.
 fn models(state: &State) -> Reply {
-    let devices = lock(&state.devices).list().len();
+    let devices = state.devices.list().map_or(0, |devices| devices.len());
     Reply::json(&state.models.list(&state.name, devices))
 }
 
@@ -549,7 +549,7 @@ fn authenticated(state: &State, request: &Request) -> bool {
     let Some(key) = unhex(key) else {
         return false;
     };
-    lock(&state.devices).authenticate(id, &key).is_some()
+    state.devices.authenticate(id, &key).is_some()
 }
 
 fn expired_code() -> Reply {
@@ -633,7 +633,7 @@ fn pair_finish(state: &State, body: &[u8]) -> Reply {
         return Reply::refuse(403, "wrong-code", "That pairing code is wrong.");
     }
     let key = session.secret.device_key(&state.fingerprint);
-    let device_id = match lock(&state.devices).add(name, &key) {
+    let device_id = match state.devices.add(name, &key) {
         Ok(id) => id,
         Err(error) => {
             tracing::error!(error = %format!("{error:#}"), "hex serve couldn't save a paired device");

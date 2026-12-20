@@ -226,8 +226,12 @@ pub enum ControlCli {
     /// and listens over HTTPS (a self-signed certificate made on the first
     /// run) for Paired devices only. Prints a pairing code that works once,
     /// for 10 minutes; restart for another. Never opens a window, keyboard
-    /// hooks, or the microphone.
+    /// hooks, or the microphone. `hex serve devices` lists the Paired
+    /// devices and `hex serve revoke <name>` ends one's Pairing.
+    #[command(args_conflicts_with_subcommands = true)]
     Serve {
+        #[command(subcommand)]
+        command: Option<ServeCommand>,
         /// The address and port to listen on.
         #[arg(long, default_value = "0.0.0.0:7323")]
         listen: std::net::SocketAddr,
@@ -256,6 +260,19 @@ pub enum ControlCli {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum ServeCommand {
+    /// List the devices paired with this computer's `hex serve`.
+    Devices,
+    /// End a Paired device's Pairing: its next request is refused as
+    /// unpaired. Takes effect on a running `hex serve` too.
+    Revoke {
+        /// The device's name as `hex serve devices` lists it, or its id
+        /// when two devices share a name.
+        name: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum RemoteCommand {
     /// Pair with the `hex serve` at an address, using the code it printed.
     ///
@@ -271,6 +288,10 @@ pub enum RemoteCommand {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Forget the paired server: removes this device's key and the pinned
+    /// certificate, so this device no longer trusts it. Transcription mode
+    /// is left as it is.
+    Forget,
 }
 
 #[derive(Subcommand, Debug)]
@@ -594,7 +615,22 @@ pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8
             lines,
             follow,
         } => logs(process, lines, follow),
-        ControlCli::Serve { listen, name } => report(crate::remote::cli::serve(listen, name)),
+        ControlCli::Serve {
+            command: None,
+            listen,
+            name,
+        } => report(crate::remote::cli::serve(listen, name)),
+        ControlCli::Serve {
+            command: Some(ServeCommand::Devices),
+            ..
+        } => report(crate::remote::cli::devices()),
+        ControlCli::Serve {
+            command: Some(ServeCommand::Revoke { name }),
+            ..
+        } => report(crate::remote::cli::revoke(&name)),
+        ControlCli::Remote {
+            command: RemoteCommand::Forget,
+        } => report(crate::remote::cli::forget()),
         ControlCli::Remote {
             command:
                 RemoteCommand::Pair {

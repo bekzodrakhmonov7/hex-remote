@@ -14,6 +14,8 @@ pub(crate) mod link;
 mod model_tests;
 mod pairing;
 mod protocol;
+#[cfg(test)]
+mod revoke_tests;
 mod serve;
 mod server_files;
 pub(crate) mod server_models;
@@ -46,19 +48,33 @@ pub(crate) fn connection(server: Option<&RemoteServer>) -> Result<Connection> {
     let server = server
         .cloned()
         .ok_or_else(|| eyre!("No Remote server is paired. Pair one with `hex remote pair`."))?;
+    let path = client::Credentials::default_path()?;
     let credentials =
-        client::Credentials::load_for(&client::Credentials::default_path()?, &server.fingerprint)
-            .ok_or_else(|| {
+        client::Credentials::load_for(&path, &server.fingerprint).ok_or_else(|| {
             eyre!(
                 "This device's key for “{}” is missing. Pair again with `hex remote pair`.",
                 server.name
             )
         })?;
-    Ok(Connection::new(
-        server,
-        credentials,
-        protocol::PROTOCOL_VERSION,
-    ))
+    Ok(Connection::new(server, credentials, protocol::PROTOCOL_VERSION).saved_at(path))
+}
+
+/// Forget: this device stops trusting its paired server. Saves `settings`
+/// without the server (its address, name, and pinned fingerprint) through
+/// `save`, then removes the device key, so status reads "No server paired"
+/// and a Hex already running sends nothing more to it. A failed save leaves
+/// the pairing whole. Transcription mode stays as it is; the server lists
+/// the device until `hex serve revoke` there.
+pub(crate) fn forget(
+    settings: &crate::app_settings::AppSettings,
+    key_path: &std::path::Path,
+    save: impl FnOnce(&crate::app_settings::AppSettings) -> Result<()>,
+) -> Result<()> {
+    save(&crate::app_settings::AppSettings {
+        remote_server: None,
+        ..settings.clone()
+    })?;
+    client::Credentials::forget(key_path)
 }
 
 /// This computer's name, for what a server or device calls itself.

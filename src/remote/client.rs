@@ -61,6 +61,16 @@ impl Credentials {
             .wrap_err_with(|| format!("couldn't save {}", path.display()))
     }
 
+    /// Removes the saved credentials, if any.
+    pub(crate) fn forget(path: &Path) -> Result<()> {
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(error).wrap_err_with(|| format!("couldn't remove {}", path.display()))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// The saved credentials for the server pinned at `fingerprint`.
     pub(crate) fn load_for(path: &Path, fingerprint: &str) -> Option<Self> {
         let credentials: Self = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
@@ -118,7 +128,8 @@ pub(crate) enum ServerState {
     Outdated(Outdated),
     /// The server presented another certificate than the pinned one.
     CertificateChanged,
-    /// The server doesn't know this device (revoked, or its pairings reset).
+    /// The server doesn't know this device: `hex serve revoke` ended its
+    /// Pairing, or the server's pairings were reset.
     Rejected,
 }
 
@@ -144,10 +155,18 @@ impl ServerState {
             Self::Unreachable(reason) => format!("unreachable ({reason})"),
             Self::Outdated(outdated) => outdated.message().into(),
             Self::CertificateChanged => "its certificate isn't the one this device paired with; pair again only if you reinstalled the server".into(),
-            Self::Rejected => "the server no longer knows this device; pair again with `hex remote pair`".into(),
+            Self::Rejected => UNPAIRED.into(),
         }
     }
 }
+
+/// Why a paired server refuses this device, for `hex status`.
+const UNPAIRED: &str = "this device is no longer paired with this server; pair again with `hex remote pair`, or forget it with `hex remote forget`";
+/// The same, worded as a dictation's failure.
+const UNPAIRED_SENTENCE: &str = "This device is no longer paired with the Remote server. Pair again with `hex remote pair`, or forget it with `hex remote forget`.";
+
+/// Why a connection whose server this device forgot sends nothing.
+const FORGOTTEN: &str = "This device forgot its Remote server. Pair one with `hex remote pair`.";
 
 /// Pairs with the `hex serve` at `address` using `code`.
 pub(crate) fn pair(
@@ -314,6 +333,9 @@ pub(crate) struct Connection {
     server: RemoteServer,
     credentials: Credentials,
     protocol: u32,
+    /// Where the credentials are saved: once `hex remote forget` removes
+    /// them, a Hex already running sends nothing more to the server.
+    saved_at: Option<PathBuf>,
 }
 
 impl Connection {
@@ -322,6 +344,26 @@ impl Connection {
             server,
             credentials,
             protocol,
+            saved_at: None,
+        }
+    }
+
+    /// This connection, ended as soon as its credentials are no longer
+    /// saved at `path`.
+    pub(crate) fn saved_at(self, path: PathBuf) -> Self {
+        Self {
+            saved_at: Some(path),
+            ..self
+        }
+    }
+
+    /// Refuses once this device forgot the server.
+    fn still_paired(&self) -> Result<(), Refused> {
+        match &self.saved_at {
+            Some(path) if Credentials::load_for(path, &self.server.fingerprint).is_none() => {
+                Err(Refused::Answered(FORGOTTEN.into()))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -335,6 +377,7 @@ impl Connection {
                 protocol::MAX_CLIP_SECONDS / 60
             )));
         }
+        self.still_paired()?;
         let body = Zeroizing::new(protocol::encode_clip(clip));
         let audio = Duration::from_secs_f64(clip.len() as f64 / protocol::CLIP_SAMPLE_RATE as f64);
         let response = send_as(
@@ -380,6 +423,7 @@ impl Connection {
         path: &str,
         body: &[u8],
     ) -> Result<T, Refused> {
+        self.still_paired()?;
         let response = send(
             &self.server.address,
             Pin::Fingerprint(&self.server.fingerprint),
@@ -410,6 +454,9 @@ impl Connection {
 
     /// Asks the server how it is, as [`check`] does.
     pub(crate) fn check(&self) -> ServerState {
+        if self.still_paired().is_err() {
+            return ServerState::Rejected;
+        }
         check(&self.server, &self.credentials, self.protocol)
     }
 }
@@ -420,7 +467,7 @@ fn answer<T: DeserializeOwned>(response: &pinned::Response) -> Result<T, Refused
         200 => serde_json::from_slice(&response.body).map_err(|_| {
             Refused::Answered("The Remote server answered something Hex doesn't understand.".into())
         }),
-        401 => Err(Refused::Answered(ServerState::Rejected.message())),
+        401 => Err(Refused::Answered(UNPAIRED_SENTENCE.into())),
         status => Err(Refused::Answered(
             serde_json::from_slice::<Refusal>(&response.body).map_or_else(
                 |_| format!("The Remote server answered HTTP {status}."),

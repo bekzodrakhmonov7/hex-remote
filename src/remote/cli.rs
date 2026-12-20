@@ -1,5 +1,5 @@
-//! `hex serve`, `hex remote pair`, and the paired server's line in
-//! `hex status`.
+//! `hex serve` with its `devices` and `revoke`, `hex remote pair` and
+//! `forget`, and the paired server's line in `hex status`.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +10,7 @@ use super::client::{self, Credentials, ServerState};
 use super::pairing::Code;
 use super::protocol::PROTOCOL_VERSION;
 use super::serve::{CODE_LIFETIME, ServeConfig, Server};
+use super::server_files::{Device, Devices, Revocation};
 use crate::app_settings::{AppSettings, TranscriptionMode};
 use crate::control::RemoteServerReport;
 
@@ -100,6 +101,70 @@ pub(crate) fn pair(address: &str, code: &str, name: Option<String>) -> Result<()
         println!(
             "Transcription stays on this device until you run: hex settings set transcription_mode remote"
         );
+    }
+    Ok(())
+}
+
+/// `hex serve devices`: the Paired devices, one per line.
+pub(crate) fn devices() -> Result<()> {
+    let devices = Devices::load(&super::server_files::default_dir()?)?.list()?;
+    if devices.is_empty() {
+        println!("No Paired devices. Run `hex serve` and pair one with the code it prints.");
+    }
+    for device in devices {
+        println!("{}", device_line(&device));
+    }
+    Ok(())
+}
+
+fn device_line(device: &Device) -> String {
+    let at = crate::meeting::query::iso_local(device.paired_at_ms);
+    let paired = at.get(..16).unwrap_or(&at).replacen('T', " ", 1);
+    format!("{}  (id {}, paired {paired})", device.name, device.id)
+}
+
+/// `hex serve revoke`: ends one device's Pairing, also for a server
+/// running now (it reads its Paired devices on every request).
+pub(crate) fn revoke(name: &str) -> Result<()> {
+    match Devices::load(&super::server_files::default_dir()?)?.revoke(name)? {
+        Revocation::Revoked(device) => {
+            println!(
+                "Revoked “{}”. Its next request will be refused as no longer paired.",
+                device.name
+            );
+            Ok(())
+        }
+        Revocation::NoSuchDevice => Err(eyre!(
+            "No Paired device is called “{name}”. List them with `hex serve devices`."
+        )),
+        Revocation::Ambiguous(devices) => Err(eyre!(
+            "{} Paired devices are called “{name}”; revoke one by its id:\n{}",
+            devices.len(),
+            devices
+                .iter()
+                .map(device_line)
+                .collect::<Vec<_>>()
+                .join("\n")
+        )),
+    }
+}
+
+/// `hex remote forget`: removes this device's key and the paired server
+/// from settings.json, so status reads "No server paired".
+pub(crate) fn forget() -> Result<()> {
+    let before = AppSettings::load()?;
+    super::forget(&before, &Credentials::default_path()?, |after| {
+        before
+            .update(after)
+            .map(drop)
+            .wrap_err("couldn't forget the paired server")
+    })?;
+    match before.remote_server {
+        Some(server) => println!(
+            "Forgot “{}”. Its server still lists this device until `hex serve revoke` there.",
+            server.name
+        ),
+        None => println!("No Remote server was paired."),
     }
     Ok(())
 }
