@@ -750,11 +750,11 @@ impl ChunkModel {
         speech_bounds: Option<(u64, u64)>,
     ) -> Result<Chunked> {
         use crate::remote::{MeetingChunk, Refused, ServerOffline};
-        let heard = match connection {
-            Ok(connection) => connection.transcribe_meeting(samples),
+        let connection = match connection {
+            Ok(connection) => connection,
             Err(error) => return Ok(Chunked::Unavailable(error)),
         };
-        match heard {
+        match connection.transcribe_meeting(samples) {
             Ok(MeetingChunk::Heard(transcript)) => Ok(Chunked::Done(SpokenTranscript {
                 transcript,
                 speech_bounds,

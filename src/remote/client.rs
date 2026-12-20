@@ -402,16 +402,14 @@ impl Connection {
         let refusal = (response.status != 200)
             .then(|| serde_json::from_slice::<Refusal>(&response.body).ok())
             .flatten();
-        match refusal.as_ref().map(|refusal| refusal.error.as_str()) {
-            Some(protocol::PREEMPTED) => Ok(MeetingChunk::Preempted),
-            Some(protocol::NO_MODEL) => Err(Refused::Unreachable(format!(
-                "{UNREACHABLE_START}{}{UNREACHABLE_MIDDLE}{}",
-                self.server.name,
-                refusal.map_or_else(String::new, |refusal| refusal.message)
-            ))),
-            Some(protocol::TRANSCRIPTION_FAILED) => Ok(MeetingChunk::Failed(
-                refusal.map_or_else(String::new, |refusal| refusal.message),
-            )),
+        match refusal {
+            Some(refusal) if refusal.error == protocol::PREEMPTED => Ok(MeetingChunk::Preempted),
+            Some(refusal) if refusal.error == protocol::NO_MODEL => {
+                Err(self.unreachable(&refusal.message))
+            }
+            Some(refusal) if refusal.error == protocol::TRANSCRIPTION_FAILED => {
+                Ok(MeetingChunk::Failed(refusal.message))
+            }
             _ => answer(&response).map(MeetingChunk::Heard),
         }
     }
@@ -484,14 +482,19 @@ impl Connection {
     fn refused(&self, failure: Failure) -> Refused {
         match failure {
             Failure::Outdated(outdated) => Refused::Answered(outdated.message().to_owned()),
-            Failure::Unreachable(reason) => Refused::Unreachable(format!(
-                "{UNREACHABLE_START}{}{UNREACHABLE_MIDDLE}{reason}",
-                self.server.name
-            )),
+            Failure::Unreachable(reason) => self.unreachable(&reason),
             Failure::CertificateChanged => {
                 Refused::Answered(ServerState::CertificateChanged.message())
             }
         }
+    }
+
+    /// `The Remote server “<name>” is unreachable: <reason>`.
+    fn unreachable(&self, reason: &str) -> Refused {
+        Refused::Unreachable(format!(
+            "{UNREACHABLE_START}{}{UNREACHABLE_MIDDLE}{reason}",
+            self.server.name
+        ))
     }
 
     /// Asks the server how it is, as [`check`] does.
