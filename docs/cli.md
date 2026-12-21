@@ -92,7 +92,13 @@ hex
 ├── check-for-updates              check for an update now
 ├── launch-at-login [on|off]       report or change Launch at Login (macOS: installed Hex.app only; Windows Run key; Linux XDG autostart)
 ├── completions <shell>            print a completion script for hex
-└── logs [--process] [-n N] [-f]   tail live.ndjson (or process.log); no running Hex needed
+├── logs [--process] [-n N] [-f]   tail live.ndjson (or process.log); no running Hex needed
+├── serve [--listen A] [--name N]  run Hex headless as a Remote server for Paired devices (below)
+│   ├── devices                    list the Paired devices
+│   └── revoke <name>              end a Paired device's Pairing
+└── remote
+    ├── pair <address> <code> [--name N]  pair this device with a `hex serve` (below)
+    └── forget                     forget the paired server: this device's key and pinned certificate
 ```
 
 `dictation start` locks the recording, as a double tap would: `dictation stop`
@@ -477,6 +483,131 @@ the model doesn't take (`invalid-value`) or a model that isn't installed
 (`no-previous-transcript`). There is no model override: another model would
 need a second copy in memory beside dictation's.
 
+## `hex serve`, `hex remote pair`, and ending a Pairing
+
+`hex serve` runs Hex headless as a Remote server (`GLOSSARY.md`, ADR 0001):
+the transcription engine and speech detector run here in Local mode, and it
+listens over HTTPS (default `0.0.0.0:7323`, `--listen` to change) for Paired
+devices only. It never opens a window, keyboard hooks, or the microphone,
+and it keeps no audio or transcripts. On its first run it makes a
+self-signed certificate; it and the Paired devices (each with only a hash of
+its device key) stay in `<Application Support>/hex/serve/`, owner-only. It
+prints the certificate fingerprint and a 6-digit pairing code that works
+once, for 10 minutes, and retires after 5 wrong tries; restart `hex serve`
+for another. Ctrl-C stops it.
+
+Unless it listens only on this computer, `hex serve` also advertises itself
+on the local network over mDNS/DNS-SD as `_hex._tcp` (its name, which is
+this computer's unless `--name` gives another, and protocol version, nothing
+else; `docs/research/local-network-discovery.md`). The
+first launch's address step and Settings' Pair sheet list the servers they
+find there, and picking one fills in its address. Discovery only suggests
+an address: trust still comes from the pairing code and the pinned
+certificate, and a typed address (a VPN or Tailscale carries no multicast)
+always works, whether or not discovery does.
+
+`hex remote pair <address> <code>` pairs this device with it (the address
+takes `:port` unless it is 7323). The code is proven with SPAKE2 and bound
+to the certificate the device saw, so a wrong code, or a server in between,
+fails without pairing; the device then pins that certificate. It saves the
+server's address, name, and fingerprint as the read-only
+`remote_server.*` settings and this device's key in the owner-only
+`<Application Support>/hex/remote-server-key.json`. It leaves Transcription
+mode as it is. Every request states a protocol version; when the two differ,
+the side with the older one is named.
+
+Either side can end a Pairing. On the server, `hex serve devices` lists the
+Paired devices (name, id, and when they paired) and `hex serve revoke <name>`
+removes one (by id when two share a name). A running `hex serve` reads its
+Paired devices on every request, so the revoked device's next request is
+refused and reads "This device is no longer paired with the Remote server",
+and `hex status` shows its server as `not-paired`. On the device,
+`hex remote forget` removes the device key and the `remote_server.*`
+settings (settings first, so a failed save keeps the pairing whole), so the
+listener reads `No server paired` in Remote mode once it restarts; a Hex
+already running refuses to send anything more to the forgotten server. It
+leaves Transcription mode as it is, and the server lists the device until it
+is revoked there.
+
+With `transcription_mode` `remote` and a paired server, the listener (on
+every OS) loads no model and creates no model or speech detector file: each
+dictation's whole clip goes to the server as 16 kHz 16-bit PCM (at most 15
+minutes), the server's engine transcribes it in memory with the Server-wide
+model, and only the text comes back. Transforms, paste, and History run on
+this device. A failed request fails that dictation with its reason, and
+nothing falls back to a local model. The mode and the paired server apply
+when the listener starts.
+
+While the server doesn't answer (checked every 20 seconds and after every
+dictation), `listener.status` reads `Server unreachable` in place of
+`Enabled`, and the tray, menu bar, and HUD say so. The dictation shortcut then
+records nothing: it opens a prompt with Retry, Open settings, and Use local
+instead. A dictation the server didn't answer for is held in memory only (never
+written to disk) until Retry sends it again, which puts its text on the
+clipboard, or until a later dictation goes through. Use local instead first
+names what would download and its size; only confirming it switches
+`transcription_mode` to `local` and downloads the selected model, and
+Cancel downloads nothing.
+
+Meetings still record on this device in Remote mode; only their
+transcription moves. Each chunk of a finished meeting track goes to the
+server as 16-bit PCM and comes back with its text and timings, and the
+transcript, Markdown, and notes stay on this device. The server runs meeting
+chunks as background work: a dictation from any Paired device sent before a
+chunk runs comes first, and the chunk is sent again once nothing is ahead of
+it. If the server doesn't answer, the meeting keeps its audio and waits as
+Interrupted, with no error. It is transcribed automatically once the server is
+back (Hex retries every 30 seconds while the server isn't known to be
+unreachable, and again at the next launch). Labs › Transcribe meetings again
+also runs on the server, in the Server-wide model's language. No local model
+is loaded or downloaded for meetings in Remote mode, and nothing falls back
+to one.
+
+While a meeting records, its in-call transcript streams to the server the same
+way: each chunk (about 6 to 14 seconds of one source) is one HTTPS request as
+soon as it seals, and the live titles and chapters, which run on this device,
+follow that transcript as in Local mode. Capture never waits on the network: the
+recording is written locally first, and the in-call transcript's queue is
+bounded (it skips its oldest audio past two minutes behind, which the final
+transcript rebuilds from the recording). If the server stops answering, the
+in-call transcript pauses with its chunk kept, tries again every 3 seconds, and
+catches up once the server is back; a meeting stopped meanwhile waits for the
+server as above.
+
+Annotate captures are heard by the server too: each piece (up to 15 seconds
+while capturing, then the rest at Stop, or 30-second pieces of the saved
+`audio.wav`) goes to it as 16-bit PCM and comes back with its words and timings
+and the Server-wide model that heard them. Annotate pieces give way to dictation
+on the server as meeting chunks do. A capture whose server doesn't answer fails
+with that reason; it never falls back to a local model or Apple's speech
+recognizer.
+
+Streaming uses one HTTPS request per chunk or piece, not a WebSocket: the
+device already cuts audio into chunks it can transcribe alone, so each request
+carries its own priority on the server (a dictation sent first comes first, and
+the audio is sent again), its own retry when the server is away, and its own
+answer, with no long-lived connection to keep alive through sleep or network
+changes.
+
+In Remote mode, Settings › General's Speech model row and its picker list the
+server's Models (titled "Models on <server>", with how many Paired devices
+share the Server-wide model) instead of this device's catalog. Choosing one
+asks the server to download and switch to it for every Paired device; while it
+downloads, the open picker asks the server every half second and shows its
+progress. Nothing goes to this device's model preparation and nothing
+downloads here. The server saves the choice as its own `transcription`
+setting once the model is ready, and a newer choice stops one still
+downloading.
+
+`hex status` with a paired server asks it directly (this needs no running
+Hex) and adds `remote_server` to the reply, and a `Server` line:
+
+```ts
+remote_server.state  reachable | unreachable | update-device | update-server |
+                     certificate-changed | not-paired (the server no longer knows this device)
+remote_server.message  the same, for a person
+```
+
 ## `hex dev call-window` (dev builds, macOS)
 
 `hex dev call-window` reads another app's windows through Accessibility and
@@ -703,7 +834,8 @@ recording", "The window isn't open"). Setting `kind` is one of `bool`,
 ```
 
 ```ts
-listener.status     Enabled | Waiting for setup | No microphone | Stopped (running false)
+listener.status     Enabled | Waiting for setup | No microphone | Server unreachable |
+                    Stopped (running false)
 listener.shortcuts  Wayland portal only: [{"name": "Dictation", "trigger": "Super+D"}], the keys the desktop
                     granted (changed in its settings or not); trigger null when it refused one
 capture.state       idle | recording | transcribing | unknown (the listener didn't answer or stopped)

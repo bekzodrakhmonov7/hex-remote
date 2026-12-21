@@ -38,8 +38,10 @@ pub(super) fn note(p: Paint, s: &Onboard) -> Option<El> {
     if failed(s) {
         return None;
     }
+    // In Remote mode the voice goes to the person's own server.
+    let remote = s.live.as_ref().is_some_and(|live| live.remote);
     match s.step() {
-        Step::Pick | Step::Started | Step::Microphone => Some(foot(
+        Step::Pick | Step::Started | Step::Microphone if !remote => Some(foot(
             "first-note",
             marked(
                 p,

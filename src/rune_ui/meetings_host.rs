@@ -320,7 +320,6 @@ fn pane_meeting_with(
         reveal: crate::meeting::RevealTarget::for_meeting(manifest, &folder),
         folder,
         error: manifest.error.clone(),
-        remote_transcription: manifest.remote_transcription,
         has_saved_audio: manifest.audio_removed_at_ms.is_none()
             && (manifest.system.samples > 0 || manifest.microphone.samples > 0),
         export_error: manifest.export_error.clone(),

@@ -113,6 +113,8 @@ mod tray {
         /// Labs › Copy dictation audio: `None` hides its item, `Some`
         /// lists it, enabled while a kept recording can be copied.
         pub(crate) dictation_audio: Option<bool>,
+        /// Remote mode and the paired server doesn't answer.
+        pub(crate) server_unreachable: bool,
     }
 
     impl TrayView {
@@ -129,6 +131,17 @@ mod tray {
                 models,
                 meetings: None,
                 dictation_audio: None,
+                server_unreachable: false,
+            }
+        }
+
+        /// What the tray shows for a listener whose published status is
+        /// `status`.
+        pub(crate) fn with_status(self, status: crate::desktop::host::ListenerStatus) -> Self {
+            Self {
+                server_unreachable: status
+                    == crate::desktop::host::ListenerStatus::ServerUnreachable,
+                ..self
             }
         }
 
@@ -145,6 +158,8 @@ mod tray {
                 tr("Hex Dictation: recording")
             } else if self.transcribing() {
                 tr("Hex Dictation: transcribing")
+            } else if self.server_unreachable {
+                tr("Hex Dictation: server unreachable")
             } else if self.update.is_some() {
                 tr("Hex Dictation: update available")
             } else {
@@ -159,6 +174,8 @@ mod tray {
                 Some(tr("Recording"))
             } else if self.transcribing() {
                 Some(tr("Transcribing…"))
+            } else if self.server_unreachable {
+                Some(tr("Server unreachable"))
             } else {
                 None
             };
@@ -282,6 +299,24 @@ mod tests {
             "preparing must not mark the candidate selected"
         );
         assert!(model_menu_entries(&settings, false, |_, _| false).is_empty());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_tray_says_when_the_remote_server_is_unreachable() {
+        use crate::desktop::host::{DesktopUpdateStatus, ListenerStatus};
+        let view = TrayView::new(true, None, &DesktopUpdateStatus::Current, Vec::new());
+        assert_eq!(view.clone().with_status(ListenerStatus::Enabled), view);
+        let unreachable = view.with_status(ListenerStatus::ServerUnreachable);
+        assert_eq!(unreachable.tooltip(), "Hex Dictation: server unreachable");
+        assert_eq!(
+            unreachable.menu().first(),
+            Some(&rune::TrayItem::Action {
+                id: "status".into(),
+                label: "Server unreachable".into(),
+                enabled: false,
+            })
+        );
     }
 
     #[cfg(not(target_os = "macos"))]

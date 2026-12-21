@@ -14,7 +14,7 @@ use super::Ui;
 use super::platform::{PlatformRequest, PlatformState};
 use crate::app_settings::AppSettings;
 use crate::desktop::onboarding::{
-    Effect, Flow, Input, ItemStatus, ModelProgress, PermissionState, SetupItem, Step,
+    Effect, Flow, Input, ItemStatus, ModelProgress, PermissionState, SetupItem, SetupStatus, Step,
 };
 
 /// How long the ready check shows before setup moves on.
@@ -33,9 +33,10 @@ impl Tour {
         }
     }
 
-    /// The tour from Welcome, as on a new install: Run setup again.
+    /// The tour from Welcome: Run setup again, for someone who finished it
+    /// and so made the choice of Transcription mode long ago.
     pub(super) fn replay(settings: &AppSettings, platform: &PlatformState) -> Tour {
-        let ready = super::picker::Picker::default().selected_ready(settings);
+        let ready = launch_model_ready(settings);
         Tour::new(Flow::new(
             Step::Welcome,
             platform.setup_status(ready),
@@ -44,9 +45,20 @@ impl Tour {
         ))
     }
 
-    /// The tour when this run still needs it.
+    /// A first launch at the choice of Transcription mode.
+    pub(super) fn choosing(status: SetupStatus, platform: &PlatformState) -> Tour {
+        Tour::new(Flow::new(
+            Step::Choose,
+            status,
+            platform.caps.permissions,
+            platform.caps.practice_dictation,
+        ))
+    }
+
+    /// The tour when this run still needs it: at the choice of
+    /// Transcription mode on a new install (`opening_step`).
     pub(super) fn start(settings: &AppSettings, platform: &PlatformState) -> Option<Tour> {
-        let ready = super::picker::Picker::default().selected_ready(settings);
+        let ready = launch_model_ready(settings);
         let status = platform.setup_status(ready);
         let completed = crate::desktop::onboarding::completion_recorded();
         let resume = crate::desktop::onboarding::take_resume();
@@ -55,7 +67,11 @@ impl Tour {
             .flatten();
         (resume.is_some() || (!completed && (!status.ready() || saved.is_some()))).then(|| {
             Tour::new(Flow::new(
-                resume.or(saved).unwrap_or(Step::Welcome),
+                crate::desktop::onboarding::opening_step(
+                    resume.or(saved),
+                    completed,
+                    crate::desktop::onboarding::model_installed(&settings.transcription),
+                ),
                 status,
                 platform.caps.permissions,
                 platform.caps.practice_dictation,
@@ -64,7 +80,20 @@ impl Tour {
     }
 }
 
+/// Whether the model is ready as a launch reads it: the server's is not
+/// known yet in Remote mode, so it waits for the server's answer.
+fn launch_model_ready(settings: &AppSettings) -> bool {
+    settings.transcription_mode == crate::app_settings::TranscriptionMode::Local
+        && super::picker::Picker::default().selected_ready(settings)
+}
+
+/// Whether the model dictation uses is ready, and the download of a local
+/// one. In Remote mode that is the paired server's Model, and nothing
+/// downloads here.
 pub(super) fn progress(ui: &Ui) -> (bool, ModelProgress) {
+    if remote(ui) {
+        return (super::server_models::ready(ui), ModelProgress::default());
+    }
     let ready = ui.picker.selected_ready(&ui.settings);
     let selected = crate::transcription::models::validate(&ui.settings.transcription).ok();
     let transcription = ui.view.as_ref().map(|view| &view.transcription);
@@ -118,12 +147,14 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
         .platform
         .stale(crate::desktop::onboarding::PermissionKind::Accessibility);
     let accessibility_split = ui.platform.accessibility_split;
+    let remote = remote(ui);
     let accessibility_restart_done = ui.platform.accessibility_restart_done;
     let Some(tour) = &mut ui.tour else {
         return false;
     };
     let before = tour.flow.view();
     let step = before.step;
+    tour.flow.set_remote(remote);
     tour.flow.set_post_event_split(accessibility_split);
     tour.flow
         .set_post_event_restart_done(accessibility_restart_done);
@@ -151,13 +182,20 @@ pub(super) fn poll(ui: &mut Ui) -> bool {
 }
 
 pub(super) fn input(ui: &mut Ui, input: Input) {
+    let remote = remote(ui);
     let Some(tour) = &mut ui.tour else {
         return;
     };
+    tour.flow.set_remote(remote);
     let step = tour.flow.step();
     let effect = tour.flow.on(input);
     apply(ui, effect);
     remember_step(ui, step);
+}
+
+/// Transcription mode is Remote: the tour downloads nothing here.
+pub(super) fn remote(ui: &Ui) -> bool {
+    ui.settings.transcription_mode == crate::app_settings::TranscriptionMode::Remote
 }
 
 /// Saves a new step so a run quit part-way resumes there. The story sounds
@@ -213,6 +251,8 @@ fn apply(ui: &mut Ui, effect: Effect) {
         )),
         Effect::Relaunch => ui.ask(PlatformRequest::Relaunch),
         Effect::Finish => close(ui, true),
+        Effect::SetMode(mode) => super::remote_onboarding::set_mode(ui, mode),
+        Effect::Pair => super::remote_onboarding::pair(ui),
         Effect::None => {}
     }
 }
@@ -283,7 +323,7 @@ pub(super) enum MacStep {
 /// macOS capabilities.
 pub(super) fn mac_fixture(ui: &mut Ui, state: MacStep) {
     use PermissionState::{NeedsRequest, NeedsRestart, NeedsSettings, Ready};
-    let fresh = crate::desktop::onboarding::SetupStatus {
+    let fresh = SetupStatus {
         microphone: NeedsRequest,
         accessibility: NeedsSettings,
         transcription_model: false,
@@ -291,25 +331,25 @@ pub(super) fn mac_fixture(ui: &mut Ui, state: MacStep) {
     let installed = matches!(state, MacStep::TryIt | MacStep::TryItReopen | MacStep::Done);
     let permissions = match state {
         MacStep::Setup => fresh,
-        MacStep::SetupStale => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupStale => SetupStatus {
             microphone: Ready,
             ..fresh
         },
-        MacStep::SetupDenied => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupDenied => SetupStatus {
             microphone: NeedsSettings,
             ..fresh
         },
-        MacStep::SetupRestart => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupRestart => SetupStatus {
             microphone: Ready,
             accessibility: NeedsRestart,
             ..fresh
         },
-        MacStep::SetupWaiting => crate::desktop::onboarding::SetupStatus {
+        MacStep::SetupWaiting => SetupStatus {
             microphone: Ready,
             accessibility: Ready,
             ..fresh
         },
-        _ => crate::desktop::onboarding::SetupStatus {
+        _ => SetupStatus {
             microphone: Ready,
             accessibility: Ready,
             transcription_model: true,

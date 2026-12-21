@@ -15,6 +15,9 @@
 //! transcript in `previous/`, and rewrites the exported Markdown only while
 //! it is still the copy Hex wrote. Restoring swaps the two back.
 //!
+//! In Remote mode the run goes to the paired server, as the final pass
+//! does, in the Server-wide model's language.
+//!
 //! A meeting whose final pass failed has no transcript to replace: a run
 //! publishes its first one, exports the Markdown, and marks it finished,
 //! keeping the live chapters and title (#3817).
@@ -219,8 +222,7 @@ pub fn has_previous(directory: &Path) -> bool {
 /// `language` (a code from [`choices_for`]) or dictation's own.
 /// Returns once it is under way; [`progress`] follows it.
 pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
-    if !(available() || (crate::app_settings::meetings_enabled() && crate::labs::remote_meetings()))
-    {
+    if !available() {
         return Err(Refusal::Off);
     }
     let (_, mut selection) = crate::app_settings::transcription_selection();
@@ -233,17 +235,13 @@ pub fn start(id: &str, language: Option<String>) -> Result<(), Refusal> {
         return Err(Refusal::Running);
     }
     let (held, manifest) = claim(&root, id, Claim::Run)?;
-    if manifest.remote_transcription {
-        if !crate::labs::remote_meetings() || manifest.status != MeetingStatus::Failed {
-            return Err(Refusal::Off);
-        }
+    if crate::transcription::mode::is_remote() {
+        // The paired server runs it with the Server-wide model and its
+        // language; this device has no model to check.
         if language.is_some() {
             return Err(Refusal::Language);
         }
     } else {
-        if !available() {
-            return Err(Refusal::Off);
-        }
         if let Some(language) = &language {
             if !choices_for(selection.model)
                 .is_some_and(|choices| choices.contains(&language.as_str()))
@@ -389,15 +387,6 @@ fn run(
     cancel: &AtomicBool,
 ) -> Result<MeetingManifest> {
     let manifest = read_manifest(directory)?;
-    if manifest.remote_transcription {
-        let entries = super::remote::transcribe(directory, &manifest, cancel)?;
-        if cancel.load(Ordering::Acquire) {
-            return Err(eyre!("cancelled"));
-        }
-        let mut manifest = read_manifest(directory)?;
-        recover(directory, &mut manifest, &entries)?;
-        return Ok(manifest);
-    }
     let fresh = super::transcript::transcribe_again(
         directory,
         &manifest,

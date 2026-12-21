@@ -220,6 +220,32 @@ pub enum ControlCli {
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
+    /// Run Hex headless as a Remote server for Paired devices until Ctrl-C.
+    ///
+    /// Runs the transcription engine and speech detector here in Local mode
+    /// and listens over HTTPS (a self-signed certificate made on the first
+    /// run) for Paired devices only, advertised on the local network
+    /// (mDNS, `_hex._tcp`) unless it listens only here. Prints a pairing
+    /// code that works once, for 10 minutes; restart for another. Never
+    /// opens a window, keyboard hooks, or the microphone. `hex serve
+    /// devices` lists the Paired devices and `hex serve revoke <name>` ends
+    /// one's Pairing.
+    #[command(args_conflicts_with_subcommands = true)]
+    Serve {
+        #[command(subcommand)]
+        command: Option<ServeCommand>,
+        /// The address and port to listen on.
+        #[arg(long, default_value = "0.0.0.0:7323")]
+        listen: std::net::SocketAddr,
+        /// The name Paired devices show (default: this computer's name).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Pair this device with a Remote server (`hex serve`).
+    Remote {
+        #[command(subcommand)]
+        command: RemoteCommand,
+    },
     /// Print Hex's recent log lines; works without Hex running.
     Logs {
         /// Read process.log (Rust and native diagnostics) instead of the
@@ -233,6 +259,41 @@ pub enum ControlCli {
         #[arg(short, long)]
         follow: bool,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ServeCommand {
+    /// List the devices paired with this computer's `hex serve`.
+    Devices,
+    /// End a Paired device's Pairing: its next request is refused as
+    /// unpaired. Takes effect on a running `hex serve` too.
+    Revoke {
+        /// The device's name as `hex serve devices` lists it, or its id
+        /// when two devices share a name.
+        name: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum RemoteCommand {
+    /// Pair with the `hex serve` at an address, using the code it printed.
+    ///
+    /// Pins the server's certificate and keeps this device's key in an
+    /// owner-only file. Transcription mode is left as it is.
+    Pair {
+        /// The server's host or IP address, with :port unless 7323.
+        address: String,
+        /// The 6-digit pairing code `hex serve` printed.
+        code: String,
+        /// The name the server lists this device by (default: this
+        /// computer's name).
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Forget the paired server: removes this device's key and the pinned
+    /// certificate, so this device no longer trusts it. Transcription mode
+    /// is left as it is.
+    Forget,
 }
 
 #[derive(Subcommand, Debug)]
@@ -432,7 +493,7 @@ pub fn finish(code: u8) -> ! {
 /// only `completions` asks for it, so no other command pays for it.
 pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8 {
     match command {
-        ControlCli::Status { output } => send(ControlCommand::Status, output),
+        ControlCli::Status { output } => status(output),
         ControlCli::Start { output } => launch::start(output),
         ControlCli::Quit { force, output } => send(ControlCommand::Quit { force }, output),
         ControlCli::Restart { force, output } => {
@@ -556,6 +617,30 @@ pub fn run(command: ControlCli, top_level: impl FnOnce() -> clap::Command) -> u8
             lines,
             follow,
         } => logs(process, lines, follow),
+        ControlCli::Serve {
+            command: None,
+            listen,
+            name,
+        } => report(crate::remote::cli::serve(listen, name)),
+        ControlCli::Serve {
+            command: Some(ServeCommand::Devices),
+            ..
+        } => report(crate::remote::cli::devices()),
+        ControlCli::Serve {
+            command: Some(ServeCommand::Revoke { name }),
+            ..
+        } => report(crate::remote::cli::revoke(&name)),
+        ControlCli::Remote {
+            command: RemoteCommand::Forget,
+        } => report(crate::remote::cli::forget()),
+        ControlCli::Remote {
+            command:
+                RemoteCommand::Pair {
+                    address,
+                    code,
+                    name,
+                },
+        } => report(crate::remote::cli::pair(&address, &code, name)),
         ControlCli::Completions { shell } => completions::run(shell, top_level()),
         ControlCli::History(crate::control::transcript_cli::HistoryArgs {
             action: Some(crate::control::transcript_cli::HistoryAction::Clear { yes, output }),
@@ -1223,6 +1308,28 @@ pub fn send(command: ControlCommand, output: Output) -> u8 {
     }
 }
 
+/// `hex status`: the running Hex's report, plus how the paired Remote
+/// server answers this device, asked here, when one is paired.
+fn status(output: Output) -> u8 {
+    let reply = call(ControlRequest::new(ControlCommand::Status))
+        .map_or_else(|reply| reply, |response| response.reply);
+    match reply {
+        ControlReply::Status(mut report) => {
+            report.remote_server = crate::remote::cli::server_status();
+            print(ControlReply::Status(report), output)
+        }
+        // Without a running Hex the JSON reply is its error alone.
+        reply if output.json => print(reply, output),
+        reply => {
+            let code = print(reply, output);
+            if let Some(server) = crate::remote::cli::server_status() {
+                println!("Server       {}", human::server_line(&server));
+            }
+            code
+        }
+    }
+}
+
 /// Every OS reaches the running Hex through its local API's owner-only
 /// discovery file and bearer-authenticated `POST /control`.
 fn running() -> bool {
@@ -1479,6 +1586,24 @@ mod tests {
         assert!(text.ends_with("Labs         none\n"));
         report.labs = vec!["live-text".into(), "meeting-shortcut".into()];
         assert!(human_status(&report).ends_with("Labs         live-text, meeting-shortcut\n"));
+    }
+
+    #[test]
+    fn status_reads_the_paired_server_only_when_one_is_paired() {
+        let mut report = StatusReport::default();
+        assert!(!human_status(&report).contains("Server"));
+        report.remote_server = Some(crate::control::RemoteServerReport {
+            name: "Studio".into(),
+            address: "192.0.2.7:7323".into(),
+            state: "update-server".into(),
+            message: "Update Hex on the server".into(),
+        });
+        assert!(
+            human_status(&report)
+                .contains("Server       Studio (192.0.2.7:7323): Update Hex on the server\n")
+        );
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["remote_server"]["state"], "update-server");
     }
 
     #[test]

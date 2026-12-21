@@ -317,7 +317,6 @@ define_features! {
     MeetingExcludeDictation => labs(meeting_exclude_dictation), "meeting-exclude-dictation", Meetings, Everyone, MACOS_WINDOWS, 20261214;
     WindowsProxySignIn => labs(windows_proxy_sign_in), "windows-proxy-sign-in", Models, Everyone, WINDOWS, 20261217;
     Translate => labs(translate), "translate", Output, Dev, MACOS, 20261214, extra: ["translate_hotkey", "translate_target", "translate_speak"];
-    RemoteMeetings => labs(remote_meetings), "remote-meetings", Meetings, Everyone, EVERY, 20261218;
     LocalOcr => labs(local_ocr), "local-ocr", Dictation, Everyone, EVERY, 20261218;
 }
 

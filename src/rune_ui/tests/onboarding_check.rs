@@ -322,9 +322,16 @@ fn onboarding_walkthrough() {
             .expect("a new install opens onboarding"),
     );
     super::super::onboarding_kit::live::open(&mut ui);
-    assert!(ui.first_run.is_some(), "the first run shows");
+    assert!(
+        ui.first_run.is_none(),
+        "the choice of Transcription mode first"
+    );
     let mut rt = runtime_for(ui, true, PANE_SIZE);
     let step = |rt: &Runtime<Ui>| rt.state.tour.as_ref().map(|tour| tour.flow.step());
+    assert_eq!(step(&rt), Some(Step::Choose));
+    assert!(sent(&rt).is_empty(), "nothing downloads before the choice");
+    tap(&mut rt, "choose-local-button");
+    assert!(rt.state.first_run.is_some(), "the first run shows");
     let shown = texts(&rt);
     assert!(shown.contains(&"Setting up Hex".to_owned()), "{shown:?}");
     assert!(

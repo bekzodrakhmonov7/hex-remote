@@ -39,7 +39,7 @@ mod high_score;
 mod hud_stage;
 mod inbox;
 mod keyboard;
-mod landing;
+pub(super) mod landing;
 pub(super) mod live;
 mod login;
 mod mic;

@@ -639,7 +639,7 @@ enum Chunked {
     Done(SpokenTranscript),
     /// A dictation request or live stream came first; retry once it is idle.
     Preempted,
-    /// No model could be loaded.
+    /// No model could be loaded, or the Remote server didn't answer.
     Unavailable(color_eyre::Report),
 }
 
@@ -683,6 +683,9 @@ impl ChunkModel {
         // outlast the drain.
         if crate::desktop::process_exit::quitting() {
             return Ok(Chunked::Unavailable(eyre!("Hex is quitting")));
+        }
+        if let Some(connection) = crate::remote::chunk_connection() {
+            return Self::transcribe_remote(connection, samples, speech_bounds);
         }
         let engine = crate::transcription::engine::TranscriptionEngine::shared();
         if let Some(engine) = &engine
@@ -733,6 +736,36 @@ impl ChunkModel {
                     speech_bounds,
                 })
             })
+    }
+
+    /// Remote mode: the paired server transcribes the chunk with the
+    /// Server-wide model, after any dictation from its Paired devices. A
+    /// server that doesn't answer, or has no model ready, stops the pass
+    /// ([`crate::remote::ServerOffline`]) so the meeting waits for it; a
+    /// chunk the server couldn't transcribe fails alone; any other refusal
+    /// stops the pass with its reason.
+    fn transcribe_remote(
+        connection: Result<crate::remote::Connection>,
+        samples: &[f32],
+        speech_bounds: Option<(u64, u64)>,
+    ) -> Result<Chunked> {
+        use crate::remote::{MeetingChunk, Refused, ServerOffline};
+        let connection = match connection {
+            Ok(connection) => connection,
+            Err(error) => return Ok(Chunked::Unavailable(error)),
+        };
+        match connection.transcribe_meeting(samples) {
+            Ok(MeetingChunk::Heard(transcript)) => Ok(Chunked::Done(SpokenTranscript {
+                transcript,
+                speech_bounds,
+            })),
+            Ok(MeetingChunk::Preempted) => Ok(Chunked::Preempted),
+            Ok(MeetingChunk::Failed(reason)) => Err(eyre!(reason)),
+            Err(Refused::Unreachable(reason)) => {
+                Ok(Chunked::Unavailable(ServerOffline(reason).into()))
+            }
+            Err(Refused::Answered(reason)) => Ok(Chunked::Unavailable(eyre!(reason))),
+        }
     }
 
     /// `None` when the engine has no GGUF model loaded.

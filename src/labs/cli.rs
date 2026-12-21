@@ -143,7 +143,7 @@ fn live_typing_note() -> Option<&'static str> {
 
 /// The feature `name` names, if this OS has it and `reaches` admits it.
 /// Features that left Labs: `hex labs` still knows their names.
-const GRADUATED: [(&str, &str); 42] = [
+const GRADUATED: [(&str, &str); 43] = [
     (
         "meetings",
         "meetings graduated: turn on Meetings in the Meetings pane, or hex settings set meetings.enabled true",
@@ -307,6 +307,10 @@ const GRADUATED: [(&str, &str); 42] = [
     (
         "sidebar-search",
         "sidebar-search moved into new-settings-window: turn on New settings window, or hex labs on new-settings-window",
+    ),
+    (
+        "remote-meetings",
+        "remote-meetings retired: Remote mode transcribes meetings on your own server now; run hex serve there, then choose On my server in Settings › General › Transcription, or hex remote pair <address> <code> and hex settings set transcription_mode remote",
     ),
     (
         "settings-rows",

@@ -7,6 +7,7 @@ mod base_fixtures;
 #[cfg(hex_live_knobs)]
 mod knobs_preview;
 mod lab_fixtures;
+mod remote_fixtures;
 pub(super) use self::base_fixtures::{fixture, mac_fixture, portal_fixture};
 use find_popover::sidebar::scene as sidebar_search;
 use lab_fixtures::{auto_languages, backup_microphone_lab, labs_with_some_on};
@@ -51,6 +52,17 @@ pub(super) const SCENES: &[Scene] = &[
         }
     }),
     ("commands", |ui| *ui = fixture(DesktopShortcuts::Commands)),
+    ("server-unreachable-status", remote_fixtures::status),
+    ("server-unreachable", remote_fixtures::prompt),
+    ("server-unreachable-local", remote_fixtures::confirm_local),
+    ("server-models-general", remote_fixtures::models_row),
+    ("server-models", remote_fixtures::models_picker),
+    (
+        "transcription-remote",
+        remote_fixtures::transcription_remote,
+    ),
+    ("transcription-pair", remote_fixtures::transcription_pair),
+    ("transcription-local", remote_fixtures::transcription_local),
     ("disabled", |ui| {
         *ui = portal_fixture();
         if let Some(view) = &mut ui.view {
@@ -441,6 +453,20 @@ pub(super) const SCENES: &[Scene] = &[
         first_run(ui, FirstRun::Failed, Page::Download);
         onboarding_kit::live::continue_without_model(ui);
     }),
+    // The first launch's choice of Transcription mode, and the Remote steps.
+    ("onboarding-choice", remote_fixtures::choice),
+    ("onboarding-remote-guide", remote_fixtures::guide),
+    ("onboarding-remote-address", remote_fixtures::address),
+    (
+        "onboarding-remote-address-unsearchable",
+        remote_fixtures::address_unsearchable,
+    ),
+    ("onboarding-remote-code", remote_fixtures::code),
+    (
+        "onboarding-remote-code-failed",
+        remote_fixtures::code_refused,
+    ),
+    ("onboarding-remote-model", remote_fixtures::server_model),
     ("onboarding-model-found", found::listed),
     ("onboarding-model-found-downloading", found::loading),
     ("onboarding-model-found-recommended", found::present),

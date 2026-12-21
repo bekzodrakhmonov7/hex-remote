@@ -163,6 +163,7 @@ objc2::define_class!(
             refresh_vocabulary();
             refresh_copy_dictation_audio();
             refresh_restore_capture();
+            refresh_server_unreachable();
             refresh_upcoming();
             update_pause();
             update_software(&crate::macos_rune::update_status());
@@ -342,6 +343,10 @@ enum Row {
     CopySection,
     RecordMeeting,
     MeetingSeparator,
+    /// "Server unreachable" in Remote mode while the paired server doesn't
+    /// answer: hidden until the menu opens with it so. Informational, as the
+    /// Linux and Windows trays' status line is.
+    ServerUnreachable,
     /// Labs › Dictate from menu bar: hidden until the menu opens with it on.
     Dictate,
     /// Labs › Pause from menu bar: hidden until the menu opens with it on.
@@ -372,7 +377,7 @@ enum Row {
 /// How many upcoming meetings the menu lists at most.
 const UPCOMING_ROWS: usize = crate::calendar_menu::MAX_ROWS;
 
-const ROWS: [Row; 28] = [
+const ROWS: [Row; 29] = [
     Row::UpcomingHeader,
     Row::UpcomingSlot,
     Row::UpcomingSlot,
@@ -387,6 +392,7 @@ const ROWS: [Row; 28] = [
     Row::CopySection,
     Row::RecordMeeting,
     Row::MeetingSeparator,
+    Row::ServerUnreachable,
     Row::Dictate,
     Row::PauseHex,
     Row::Annotate,
@@ -418,6 +424,7 @@ impl Row {
             Row::MuteMeeting => mute_title(),
             Row::CopySection => label("Copy Section", tr("Copy section")),
             Row::RecordMeeting => label("Record Meeting", tr("Record meeting")),
+            Row::ServerUnreachable => tr("Server unreachable").into(),
             Row::Dictate => dictate::title(false),
             Row::PauseHex => pause_title(false),
             Row::Annotate => annotate_title(false),
@@ -477,6 +484,7 @@ impl Row {
             Row::Quit => sel!(quit:),
             Row::UpcomingHeader
             | Row::UpcomingEmpty
+            | Row::ServerUnreachable
             | Row::UpcomingSeparator
             | Row::MeetingSeparator
             | Row::Separator
@@ -511,6 +519,7 @@ impl Row {
                 | Row::CopySection
                 | Row::RecordMeeting
                 | Row::MeetingSeparator
+                | Row::ServerUnreachable
                 | Row::Dictate
                 | Row::PauseHex
                 | Row::Annotate
@@ -630,6 +639,7 @@ struct StatusItemController {
     /// The call links behind the slots now, by slot; `None` is informational.
     upcoming_meetings: RefCell<Vec<Option<CalendarMeeting>>>,
     restore_capture: Retained<NSMenuItem>,
+    server_unreachable: Retained<NSMenuItem>,
     /// The row and the term items its menu-open refresh rebuilds
     /// (Labs › Vocabulary menu).
     vocabulary: Retained<NSMenuItem>,
@@ -811,6 +821,7 @@ pub fn install() -> Result<Receiver<StatusItemAction>> {
             upcoming_labels: RefCell::new(Vec::new()),
             upcoming_meetings: RefCell::new(Vec::new()),
             restore_capture: row(Row::RestoreCapture),
+            server_unreachable: row(Row::ServerUnreachable),
             vocabulary: row(Row::Vocabulary),
             vocabulary_menu: vocabulary,
             update: (!update_managed).then(|| row(Row::Update)),
@@ -1161,6 +1172,16 @@ fn refresh_restore_capture() {
     STATUS_ITEM.with(|controller| {
         if let Some(controller) = controller.borrow().as_ref() {
             controller.restore_capture.setHidden(!shown);
+        }
+    });
+}
+
+/// "Server unreachable" while Remote mode's paired server doesn't answer.
+fn refresh_server_unreachable() {
+    let shown = crate::remote::link::global().unreachable();
+    STATUS_ITEM.with(|controller| {
+        if let Some(controller) = controller.borrow().as_ref() {
+            controller.server_unreachable.setHidden(!shown);
         }
     });
 }
@@ -1551,6 +1572,7 @@ mod tests {
                 "Copy Section".into(),
                 "Record Meeting".into(),
                 "—".into(),
+                "Server unreachable".into(),
                 "Start Dictation".into(),
                 "Pause Hex".into(),
                 "Annotate".into(),
@@ -1576,7 +1598,10 @@ mod tests {
                 row,
                 Row::CopySection | Row::CopyRecentDictation | Row::SpeechModel | Row::Vocabulary
             );
-            let informational = matches!(row, Row::UpcomingHeader | Row::UpcomingEmpty);
+            let informational = matches!(
+                row,
+                Row::UpcomingHeader | Row::UpcomingEmpty | Row::ServerUnreachable
+            );
             assert_eq!(
                 row.action().is_some(),
                 row.title().is_some() && !opens_submenu && !informational,

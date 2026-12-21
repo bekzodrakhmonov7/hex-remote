@@ -195,19 +195,14 @@ fn a_failed_meeting_with_its_audio_offers_transcribe_again_as_a_retry() {
 }
 
 #[test]
-fn remote_retry_uses_the_remote_lab_without_a_local_language_picker() {
-    let mut rt = window(false, None);
-    rt.state.settings.labs.remote_meetings = true;
-    let failed = rt
-        .state
-        .meetings
-        .meetings
-        .iter_mut()
-        .find(|m| m.id == "preview-failed")
-        .unwrap();
-    failed.has_saved_audio = true;
-    failed.remote_transcription = true;
-    rt.state.meetings.selected = Some("preview-failed".into());
+fn in_remote_mode_transcribe_again_starts_on_the_server_without_a_language_picker() {
+    let mut rt = window(true, None);
+    rt.state.settings.transcription_mode = crate::app_settings::TranscriptionMode::Remote;
+    rt.state.settings.remote_server = Some(crate::app_settings::RemoteServer {
+        address: "192.0.2.7:7323".into(),
+        name: "Studio".into(),
+        fingerprint: "00".repeat(32),
+    });
     rt.invalidate();
     settle(&mut rt);
     tap(&mut rt, "meeting-more");
@@ -217,9 +212,10 @@ fn remote_retry_uses_the_remote_lab_without_a_local_language_picker() {
         asked(&rt),
         [PlatformRequest::Meeting(MeetingRequest::Retranscribe(
             Request::Start {
-                id: "preview-failed".into(),
+                id: ID.into(),
                 language: None,
             }
-        ))]
+        ))],
+        "the server runs it in the Server-wide model's language"
     );
 }

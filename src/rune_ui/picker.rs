@@ -12,6 +12,7 @@
 
 mod compare;
 mod facts;
+pub(super) use facts::in_use;
 mod list;
 
 use rune::{El, col, row, text};
@@ -148,7 +149,11 @@ impl Picker {
     }
 }
 
+/// Opens the picker; in Remote mode, the server's ([`super::server_models`]).
 pub(super) fn open(ui: &mut Ui) {
+    if super::server_models::remote(ui) {
+        return super::server_models::open(ui);
+    }
     ui.open_modal(Modal::Picker);
     ui.picker.clear_deletion();
     // Models already on this computer: headers only, on a worker.
@@ -255,7 +260,7 @@ fn owned_by_hex(model: &ModelDefinition) -> bool {
 }
 
 /// A size as the picker writes one: `2.4 GB`, `640 MB`.
-fn bytes_label(bytes: u64) -> String {
+pub(super) fn bytes_label(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
         format!("{:.1} GB", bytes as f64 / 1_000_000_000.0)
     } else {

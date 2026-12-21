@@ -60,6 +60,8 @@ mod only_my_languages;
 mod paste_dictation_audio;
 mod paste_inspector;
 mod portuguese;
+mod remote_mode;
+mod remote_onboarding;
 mod rise_and_fall;
 mod routing;
 mod russian;
@@ -83,6 +85,7 @@ mod text_language;
 mod toggle_stop_immediately;
 mod traditional_chinese;
 mod transcript_edits;
+mod transcription_mode;
 mod translate_lab;
 mod turkish;
 mod unified_capture;
@@ -411,6 +414,9 @@ pub(super) fn all_translations() -> impl Iterator<Item = &'static (&'static str,
         hide_unanswered_invites::TRANSLATIONS,
         translate_lab::TRANSLATIONS,
         local_ocr::TRANSLATIONS,
+        remote_mode::TRANSLATIONS,
+        remote_onboarding::TRANSLATIONS,
+        transcription_mode::TRANSLATIONS,
     ];
     TABLES.iter().flat_map(|table| table.iter())
 }
@@ -716,6 +722,7 @@ mod tests {
         include_str!("../rune_ui/explainer.rs"),
         include_str!("../rune_ui/fun.rs"),
         include_str!("../rune_ui/general.rs"),
+        include_str!("../rune_ui/transcription_mode.rs"),
         include_str!("../rune_ui/general/chinese.rs"),
         include_str!("../rune_ui/general/extra_shortcuts.rs"),
         include_str!("../rune_ui/general/page.rs"),

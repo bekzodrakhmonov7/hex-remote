@@ -96,6 +96,7 @@ mod picker;
 mod platform;
 mod platform_settings;
 mod practice;
+mod remote_onboarding;
 mod scenes;
 #[cfg(hex_capture)]
 mod scrawl;
@@ -107,6 +108,9 @@ pub(crate) mod screenshot_history;
 pub(crate) mod screenshot_pin;
 #[cfg(hex_capture)]
 pub(crate) mod screenshot_thumbnail;
+mod server_discovery;
+mod server_models;
+mod server_unreachable;
 mod settings;
 mod shortcut_mode;
 mod shortcut_rule;
@@ -115,6 +119,7 @@ mod sidebar_update;
 mod sidebar_v2;
 mod sound_sets;
 mod speech_model;
+mod transcription_mode;
 pub(crate) mod translate;
 pub(crate) mod vocabulary;
 mod whats_new;
@@ -319,6 +324,7 @@ fn build(init: impl FnOnce() -> Ui + 'static) -> rune::App<Ui> {
     #[cfg(target_os = "linux")]
     let app = app.modifier_keys();
     let window = app.handle();
+    server_unreachable::install(window.clone());
     // Nothing shown reads the handle, so this asks for no frame. The first
     // frame's poll ran without it, so the window's tick starts from here.
     window.update_if({
@@ -588,6 +594,10 @@ pub(crate) struct Ui {
     found: found::FoundState,
     explainer: explainer::Explainer,
     sound_sets: sound_sets::SoundSets,
+    server_prompt: server_unreachable::Prompt,
+    server_models: server_models::ServerPicker,
+    /// The first launch's Remote steps (address, code, Pairing).
+    remote_setup: remote_onboarding::RemoteSetup,
     /// Meetings › Settings' Calls sheet and the calls Hex has seen.
     calls: calls::Calls,
     /// Meetings › Computer audio's app and output lists (Labs).
@@ -744,6 +754,9 @@ impl Ui {
             found: found::FoundState::default(),
             explainer: explainer::Explainer::default(),
             sound_sets: sound_sets::SoundSets::default(),
+            server_prompt: server_unreachable::Prompt::default(),
+            server_models: server_models::ServerPicker::default(),
+            remote_setup: remote_onboarding::RemoteSetup::default(),
             calls: calls::Calls::default(),
             meeting_audio: meetings::audio_source::Listing::default(),
             #[cfg(hex_capture)]
@@ -1150,7 +1163,11 @@ impl Ui {
             Modal::SoundSets => sound_sets::on_close(self),
             Modal::Vocabulary => vocabulary::on_close(self),
             Modal::Calls => calls::on_close(self),
-            Modal::HistoryStats | Modal::AgentSetup => {}
+            Modal::HistoryStats
+            | Modal::AgentSetup
+            | Modal::ServerUnreachable
+            | Modal::ServerModels => {}
+            Modal::Transcription(_) => transcription_mode::on_close(self),
             #[cfg(hex_capture)]
             Modal::RoutingRules => scrawl::routing_rules::on_close(self),
         }
@@ -1494,6 +1511,10 @@ fn poll(ui: &mut Ui, clock: f64, tx: &mut Tx) -> bool {
     changed |= sound_sets::poll(ui, clock, tx);
     changed |= agent_card::poll(ui, clock, tx);
     changed |= calls::poll(ui, clock, on_screen);
+    changed |= server_unreachable::poll(ui);
+    changed |= server_models::poll(ui);
+    changed |= remote_onboarding::poll(ui);
+    changed |= server_discovery::poll(ui);
     #[cfg(hex_capture)]
     {
         changed |= scrawl::routing_rules::poll(ui, clock, on_screen);
@@ -1615,26 +1636,14 @@ fn view(ui: &Ui, cx: &mut Cx<Ui>) -> El {
         .child(sidebar(ui, p, cx))
         .child(panel);
     explainer::sync_reduced_motion(ui, cx);
-    match ui.modal {
-        Some(Modal::Picker) => layer.extend(picker::modal(ui, p)),
-        Some(Modal::Explainer) => layer.extend(explainer::modal(ui, cx, p)),
-        Some(Modal::SoundSets) => layer.extend(sound_sets::modal(ui, p)),
-        Some(Modal::Vocabulary) => layer.extend(vocabulary::modal(ui, p)),
-        Some(Modal::Calls) => layer.extend(calls::modal(ui, p)),
-        Some(Modal::HistoryStats) => {
-            layer.extend(history::stats_modal(ui, p, cx).into_iter().flatten());
-        }
-        Some(Modal::AgentSetup) => layer.extend(agent_card::modal(ui, p)),
-        #[cfg(hex_capture)]
-        Some(Modal::RoutingRules) => layer.extend(scrawl::routing_rules::modal(ui, p)),
-        None => {}
-    }
+    overlays::modal_layers(ui, p, cx, &mut layer);
     #[cfg(all(target_os = "macos", hex_capture))]
     layer.extend(paste_picker::preview(ui, p));
     layer.extend(translate::preview(ui, p));
     if let Some(first_run) = onboarding_kit::live::overlay(ui, p, cx.is_reduced_motion()) {
         layer.push(first_run);
     }
+    layer.extend(remote_onboarding::overlay(ui, p));
     find_popover::layer(ui, p, window_lifecycle::viewport_size(cx), &mut layer);
     // A file drag shows over everything else in the window, the first run
     // included.

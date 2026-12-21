@@ -36,6 +36,7 @@ The single **Model** a **Remote server** runs for all its **Paired devices**. Ch
 - A person's Hex has exactly one **Transcription mode** at a time.
 - In **Remote** mode, every **Model** download, change, and transcription happens on the **Remote server**.
 - A failed **Remote** transcription never silently falls back to **Local**. Dictation refuses while the **Remote server** is unreachable; meetings keep recording on the device and are transcribed once it returns.
+- A dictation the **Remote server** didn't answer for is held only in the device's memory until Retry sends it again; it is never written to disk.
 - A **Remote server** keeps no audio or transcripts; recordings, history, and meetings live only on the device that captured them.
 - In **Remote** mode only speech-to-text happens on the **Remote server**; transforms, paste, history, and hotkeys stay on the device.
 - Either side of a **Pairing** can end it: the server revokes a **Paired device**, or the device forgets the server.

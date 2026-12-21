@@ -790,6 +790,7 @@ fn download_artifact(
     downloaded_bytes: &AtomicU64,
     stage: &AtomicU8,
 ) -> Result<PathBuf> {
+    crate::transcription::mode::ensure_local_downloads()?;
     ModelPreparationStage::Downloading.store(stage);
     check_canceled(canceled)?;
     let directory = models_dir()?;
@@ -2060,6 +2061,42 @@ mod tests {
         assert!(is_ready(&model, "en"));
         set_test_models_dir(None);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn remote_mode_downloads_neither_a_model_nor_the_speech_detector() {
+        let directory = std::env::temp_dir().join(format!(
+            "hex-remote-download-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed),
+        ));
+        fs::create_dir(&directory).unwrap();
+        TEST_MODELS_DIR.with(|models| *models.borrow_mut() = Some(directory.clone()));
+        let _remote = crate::transcription::mode::remote_for_test();
+        let requests = crate::transcription::speech_detector::download_requests_for_test();
+
+        let downloaded = download_with_progress(
+            &fixture_model(),
+            &AtomicBool::new(false),
+            &AtomicU64::new(0),
+        );
+        let detector = download_speech_detector(&AtomicBool::new(false));
+        crate::transcription::speech_detector::start_download();
+
+        TEST_MODELS_DIR.with(|models| *models.borrow_mut() = None);
+        let files: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        fs::remove_dir_all(&directory).unwrap();
+        assert!(downloaded.is_err(), "a model downloaded in Remote mode");
+        assert!(detector.is_err(), "the detector downloaded in Remote mode");
+        assert_eq!(
+            crate::transcription::speech_detector::download_requests_for_test(),
+            requests,
+            "a detector download was requested in Remote mode"
+        );
+        assert!(files.is_empty(), "Remote mode wrote {files:?}");
     }
 
     #[test]

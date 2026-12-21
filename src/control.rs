@@ -744,6 +744,20 @@ pub struct StatusReport {
     /// A command for one it can't do answers `unsupported`.
     #[serde(default)]
     pub capabilities: std::collections::BTreeMap<String, bool>,
+    /// The paired Remote server as `hex status` found it; absent when none
+    /// is paired. The CLI asks the server itself, not the running Hex.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_server: Option<RemoteServerReport>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct RemoteServerReport {
+    pub name: String,
+    pub address: String,
+    /// reachable, unreachable, update-device, update-server,
+    /// certificate-changed, or not-paired.
+    pub state: String,
+    pub message: String,
 }
 
 /// `StatusReport::update` for an updater status.

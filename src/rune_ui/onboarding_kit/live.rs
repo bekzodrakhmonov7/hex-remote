@@ -101,6 +101,8 @@ pub(crate) struct Live {
     checked: Option<Checked>,
     /// A scene: the game deals the same messages every time.
     pub(crate) fixture: bool,
+    /// Transcription mode is Remote: the voice goes to the paired server.
+    pub(crate) remote: bool,
     /// Dictation streams send their live words to the practice field.
     _live_words: crate::dictation::live_text::Demand,
 }
@@ -322,14 +324,22 @@ fn alternate_selection(
 }
 
 /// Whether the file is on this computer: a found, unverified model has no
-/// download to show, even while Setup still waits for its check.
+/// download to show, even while Setup still waits for its check. In Remote
+/// mode, whether the paired server has its Model ready.
 fn installed(ui: &Ui, selection: &TranscriptionSelection) -> bool {
+    if onboarding::remote(ui) {
+        return super::super::server_models::ready(ui);
+    }
     transcription_models::validate(selection)
         .is_ok_and(|model| ui.picker.installed(&model, &selection.language))
 }
 
-/// Whether Setup can move on: the installed file has passed its check.
+/// Whether Setup can move on: the installed file has passed its check, or
+/// in Remote mode the server's Model is ready.
 fn ready(ui: &Ui, selection: &TranscriptionSelection) -> bool {
+    if onboarding::remote(ui) {
+        return super::super::server_models::ready(ui);
+    }
     transcription_models::validate(selection)
         .is_ok_and(|model| ui.picker.ready(&model, &selection.language))
 }
@@ -337,7 +347,14 @@ fn ready(ui: &Ui, selection: &TranscriptionSelection) -> bool {
 /// Opens the first run over the tour, at the tour's step: at launch when
 /// this run needs onboarding, and from Run setup again.
 pub(in crate::rune_ui) fn open(ui: &mut Ui) {
-    let Some(tour_step) = ui.tour.as_ref().map(|tour| tour.flow.step()) else {
+    // The choice of Transcription mode and the Remote steps show first
+    // (`remote_onboarding`), and open the story once they're done.
+    let Some(tour_step) = ui
+        .tour
+        .as_ref()
+        .filter(|tour| !tour.flow.choosing())
+        .map(|tour| tour.flow.step())
+    else {
         return;
     };
     if ui.first_run.is_some() {
@@ -403,16 +420,17 @@ pub(in crate::rune_ui) fn open(ui: &mut Ui) {
         mic_granted_at: None,
         checked: None,
         fixture: ui.is_fixture(),
+        remote: onboarding::remote(ui),
         _live_words: crate::dictation::live_text::demand(),
     });
     let now = clock(ui);
     s.now = now;
     match tour_step {
-        TourStep::Welcome => s.begin_live(now),
         TourStep::Setup => s.resume_setup(),
         TourStep::TryIt if had_model => s.jump_to_try(),
         TourStep::TryIt => s.jump_to_waiting(),
         TourStep::Done => s.jump_to_ready(),
+        _ => s.begin_live(now),
     }
     ui.first_run = Some(s);
     // The tour waits at setup, where it asks for permissions, while the

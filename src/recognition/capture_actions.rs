@@ -37,6 +37,11 @@ pub(super) fn handle_hotkey_action(
 ) -> Result<bool> {
     match action {
         HotkeyAction::Start => {
+            // Remote mode with the server unreachable: the press records
+            // nothing and opens the Server unreachable prompt instead.
+            if crate::remote::link::refuse_shortcut() {
+                return Ok(false);
+            }
             let ocr = crate::dictation::ocr_capture::OcrCapture::start_for_capture();
             if !start_with_hud(indicator, || dictation.start(action_at))? {
                 return Ok(false);

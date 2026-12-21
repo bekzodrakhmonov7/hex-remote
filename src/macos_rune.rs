@@ -350,8 +350,11 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     // A file that only awaits its pinned check is here, and macOS runs it as
     // it is: setup is not what an upgrade needs to reopen, but a missing
     // permission still is.
-    let setup_ready = crate::desktop::onboarding::launch_ready(&settings.transcription);
+    let setup_ready = crate::desktop::onboarding::launch_ready(&settings);
     crate::desktop::onboarding::recheck_after_identity_change(&mut settings, setup_ready);
+    // Remote mode with no server paired has nothing to transcribe with, so
+    // the listener waits rather than loading a local model.
+    let listener_ready = setup_ready && !settings.no_server_paired();
     let onboarding_completed = crate::desktop::onboarding::completion_recorded();
     let history = match crate::history::History::open_default(settings.history_retention) {
         Ok(history) => Some(history),
@@ -411,7 +414,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
     let recognition = thread::Builder::new()
         .name("hex-listener".into())
         .spawn(move || {
-            if !setup_ready {
+            if !listener_ready {
                 loop {
                     if shutdown.load(Ordering::Relaxed) {
                         return;
@@ -482,7 +485,7 @@ pub fn run(shutdown: &'static AtomicBool, listener: ListenerConfig, hidden: bool
                 request_receiver,
                 &shared,
                 shutdown,
-                (!setup_ready).then_some(recognition_start),
+                (!listener_ready).then_some(recognition_start),
                 listener_failure,
                 indicator.clone(),
             )

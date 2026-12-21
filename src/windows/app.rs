@@ -601,8 +601,11 @@ impl WindowsDesktopHost {
         self.automatic_preparation = Some(AutomaticSwitch::App);
     }
 
+    /// Whether the listener has what it transcribes with: the selected
+    /// local model, or in Remote mode a paired server.
     fn model_ready(&self) -> bool {
-        crate::desktop::onboarding::model_ready(&self.runtime_selection())
+        self.settings.transcribes_remotely()
+            || crate::desktop::onboarding::model_ready(&self.runtime_selection())
     }
 
     /// Verifies the selected model's file when it is here but unverified
@@ -630,6 +633,11 @@ impl WindowsDesktopHost {
     pub(crate) fn start(&mut self) {
         self.listen_when_ready = true;
         if self.is_running() {
+            return;
+        }
+        // Remote mode checks and downloads no local model.
+        if self.settings.no_server_paired() {
+            self.status = ListenerStatus::NoServerPaired;
             return;
         }
         let selection = self.runtime_selection();
@@ -1038,7 +1046,7 @@ impl WindowsDesktopHost {
             listener: DesktopListenerSnapshot {
                 running: self.is_running(),
                 warming: self.is_running() && self.awaiting_session_start,
-                status: self.status,
+                status: crate::remote::link::shown(self.status),
                 warning: self.indicator.failure(),
                 last_failure: self
                     .activity

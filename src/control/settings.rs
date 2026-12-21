@@ -1100,6 +1100,11 @@ mod tests {
                 recording_indicator_display: Some(r"\\.\DISPLAY2".into()),
                 ..Default::default()
             },
+            remote_server: Some(crate::app_settings::RemoteServer {
+                address: "server.example:7323".into(),
+                name: "Server".into(),
+                fingerprint: "00".repeat(32),
+            }),
             ..Default::default()
         };
         let json = serde_json::to_value(settings).unwrap();
@@ -1127,6 +1132,63 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), keys().count(), "a key is listed twice");
+    }
+
+    #[test]
+    fn transcription_mode_reads_and_sets_local_and_remote() {
+        use crate::app_settings::TranscriptionMode;
+        let default = AppSettings::default();
+        assert_eq!(
+            get(&default, "transcription_mode").unwrap()[0].value,
+            Value::String("local".into())
+        );
+        let remote = apply(&default, "transcription_mode", "remote", &rules())
+            .unwrap()
+            .settings;
+        assert_eq!(remote.transcription_mode, TranscriptionMode::Remote);
+        assert_eq!(
+            get(&remote, "transcription_mode").unwrap()[0].value,
+            Value::String("remote".into())
+        );
+        let local = apply(&remote, "transcription_mode", "local", &rules())
+            .unwrap()
+            .settings;
+        assert_eq!(local.transcription_mode, TranscriptionMode::Local);
+        assert!(apply(&default, "transcription_mode", "cloud", &rules()).is_err());
+    }
+
+    #[test]
+    fn the_paired_server_reads_none_until_pairing_and_only_pairing_writes_it() {
+        let default = AppSettings::default();
+        let unpaired = get(&default, "remote_server").unwrap();
+        assert_eq!(unpaired.len(), 3);
+        assert!(unpaired.iter().all(|setting| setting.value == Value::Null));
+        assert!(
+            !serde_json::to_value(&default)
+                .unwrap()
+                .as_object()
+                .unwrap()
+                .contains_key("remote_server"),
+            "an unpaired device writes no remote_server"
+        );
+        let paired = AppSettings {
+            remote_server: Some(crate::app_settings::RemoteServer {
+                address: "192.0.2.7:7323".into(),
+                name: "Studio".into(),
+                fingerprint: "ab".repeat(32),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            get(&paired, "remote_server.address").unwrap()[0].value,
+            Value::String("192.0.2.7:7323".into())
+        );
+        let error = apply(&paired, "remote_server.fingerprint", "cd", &rules()).unwrap_err();
+        assert!(
+            error.message.contains("hex remote pair"),
+            "{}",
+            error.message
+        );
     }
 
     /// Fails when a Labs feature's `settings_key()` is missing from `keys()`,

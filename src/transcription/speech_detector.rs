@@ -258,9 +258,12 @@ fn loaded_session(state: &mut State) -> Option<&mut VadSession> {
     }
 }
 
-/// Starts a background download of the detector unless one is running.
-/// Tests only count the request.
+/// Starts a background download of the detector unless one is running or
+/// Remote mode is on. Tests only count the request.
 pub(crate) fn start_download() {
+    if crate::transcription::mode::is_remote() {
+        return;
+    }
     #[cfg(test)]
     DOWNLOAD_REQUESTS.with(|requests| requests.set(requests.get() + 1));
     #[cfg(not(test))]

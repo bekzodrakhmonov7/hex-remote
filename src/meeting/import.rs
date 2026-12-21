@@ -48,9 +48,12 @@ pub(crate) fn import(source: &Path) -> Result<MeetingManifest> {
         ));
     }
     let (_, selection) = crate::app_settings::transcription_selection();
-    let model = crate::transcription::models::validate(&selection)?;
-    if !crate::transcription::models::is_installed(&model, &selection.language) {
-        return Err(eyre!("{} is not installed", model.name));
+    // In Remote mode the paired server transcribes it; no model is wanted here.
+    if !crate::transcription::mode::is_remote() {
+        let model = crate::transcription::models::validate(&selection)?;
+        if !crate::transcription::models::is_installed(&model, &selection.language) {
+            return Err(eyre!("{} is not installed", model.name));
+        }
     }
 
     let created_at_ms = now_ms();

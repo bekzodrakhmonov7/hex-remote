@@ -37,11 +37,33 @@ const MAX_RECOVERY_ATTEMPTS: u32 = 2;
 /// before loading its own model, as a recording without one does.
 const ENGINE_GRACE: Duration = Duration::from_secs(30);
 
+/// How often a meeting waiting for its Remote server is offered again.
+const SERVER_RETRY: Duration = Duration::from_secs(30);
+
+/// A final pass stopped because the Remote server didn't answer, so the
+/// pending-finals pass runs again once the server may be back.
+static AWAITING_SERVER: AtomicBool = AtomicBool::new(false);
+
+/// A meeting waits for the Remote server: [`PendingFinals`] finishes it
+/// once the server answers again.
+pub(super) fn await_server() {
+    AWAITING_SERVER.store(true, Ordering::Release);
+}
+
+#[cfg(test)]
+pub(super) fn awaiting_server() -> bool {
+    AWAITING_SERVER.load(Ordering::Acquire)
+}
+
 /// Finishes, once per launch, the transcripts of meetings Hex quit while
-/// recording or that a crash left unfinished. It waits for the dictation
-/// engine so the work borrows its model rather than loading a second copy.
+/// recording or that a crash left unfinished, and again whenever a meeting
+/// waits for the Remote server and it may be back. It waits for the
+/// dictation engine so the work borrows its model rather than loading a
+/// second copy.
 pub(crate) struct PendingFinals {
     since: Instant,
+    /// When the last pass started.
+    last_pass: Instant,
     /// The launch sweep for abandoned import folders ran.
     swept: bool,
     checked: bool,
@@ -54,6 +76,7 @@ impl PendingFinals {
     pub(crate) fn new() -> Self {
         Self {
             since: Instant::now(),
+            last_pass: Instant::now(),
             swept: false,
             checked: false,
             stopped: Arc::new(AtomicBool::new(false)),
@@ -78,6 +101,10 @@ impl PendingFinals {
         if self.stopped.swap(false, Ordering::AcqRel) {
             self.checked = false;
         }
+        if self.checked && self.server_may_be_back() {
+            AWAITING_SERVER.store(false, Ordering::Release);
+            self.checked = false;
+        }
         if self.checked
             || !enabled
             || recording
@@ -87,6 +114,7 @@ impl PendingFinals {
             return;
         }
         self.checked = true;
+        self.last_pass = Instant::now();
         let ids = stranded();
         if ids.is_empty() {
             return;
@@ -134,6 +162,15 @@ impl PendingFinals {
             })
             .map_err(|error| tracing::error!(%error, "could not start meeting recovery"))
             .ok();
+    }
+
+    /// A meeting waits for the Remote server, the last pass ended a while
+    /// ago, and nothing says the server is still unreachable.
+    fn server_may_be_back(&self) -> bool {
+        AWAITING_SERVER.load(Ordering::Acquire)
+            && self.worker.as_ref().is_none_or(JoinHandle::is_finished)
+            && self.last_pass.elapsed() >= SERVER_RETRY
+            && !crate::remote::link::global().unreachable()
     }
 
     pub(crate) fn join(self) {
@@ -196,7 +233,8 @@ pub(super) fn stranded_among(meetings: &[MeetingManifest]) -> Vec<String> {
 /// from `settings.json` instead of its in-memory flags.
 pub(super) fn can_recover() -> bool {
     if crate::app_settings::meetings_enabled() {
-        return model_installed(&crate::app_settings::transcription_selection().1);
+        return transcribes_remotely()
+            || model_installed(&crate::app_settings::transcription_selection().1);
     }
     if cfg!(test) {
         return false;
@@ -204,7 +242,13 @@ pub(super) fn can_recover() -> bool {
     let Ok(settings) = crate::app_settings::AppSettings::read() else {
         return false;
     };
-    settings.meetings.available() && model_installed(&settings.transcription)
+    settings.meetings.available()
+        && (settings.transcribes_remotely() || model_installed(&settings.transcription))
+}
+
+/// Remote mode with a paired server: meetings need no model on this device.
+fn transcribes_remotely() -> bool {
+    crate::transcription::mode::is_remote() && crate::transcription::mode::paired().is_some()
 }
 
 fn model_installed(selection: &crate::transcription::models::TranscriptionSelection) -> bool {
@@ -255,7 +299,8 @@ pub(super) fn recover(id: &str) -> Result<Option<MeetingManifest>> {
     if !wants_recovery(&directory, &manifest) {
         return Ok(None);
     }
-    // Never replay an upload unattended or fall back to a local model after a crash.
+    // A recording the retired SSH lab was sending away is never transcribed
+    // unattended after a crash: Transcribe again retries it on request.
     if manifest.remote_transcription {
         recover_timeline(&directory, &mut manifest)?;
         manifest.status = MeetingStatus::Failed;
@@ -266,9 +311,12 @@ pub(super) fn recover(id: &str) -> Result<Option<MeetingManifest>> {
         return Ok(Some(manifest));
     }
     let (_, selection) = crate::app_settings::transcription_selection();
-    let model = crate::transcription::models::validate(&selection)?;
-    if !crate::transcription::models::is_installed(&model, &selection.language) {
-        return Err(eyre!("{} is not installed", model.name));
+    // In Remote mode the paired server transcribes it; no model is wanted here.
+    if !crate::transcription::mode::is_remote() {
+        let model = crate::transcription::models::validate(&selection)?;
+        if !crate::transcription::models::is_installed(&model, &selection.language) {
+            return Err(eyre!("{} is not installed", model.name));
+        }
     }
     tracing::info!(
         meeting = id,

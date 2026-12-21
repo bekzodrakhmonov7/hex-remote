@@ -786,13 +786,11 @@ impl LinuxDesktopHost {
         if self.is_running() || self.transcription_preparation.is_some() {
             return;
         }
-        // Defaults are only an editable recovery projection after a failed load.
-        // They must never become a recording configuration until saved successfully.
-        if !self.settings_valid {
-            self.status = ListenerStatus::CouldNotEnable;
+        if let Some(status) = self.start_refusal() {
+            self.status = status;
             return;
         }
-        if !crate::desktop::onboarding::model_ready(&self.settings.transcription) {
+        if !self.listener_model_ready() {
             if !self.check_selected_model() {
                 self.status = ListenerStatus::ModelRequired;
             }
@@ -1378,7 +1376,7 @@ impl LinuxDesktopHost {
                 warming: self.listener.as_ref().is_some_and(|listener| {
                     matches!(listener.startup, ListenerStartup::Awaiting { .. })
                 }),
-                status: self.status,
+                status: crate::remote::link::shown(self.status),
                 notice: crate::linux::paste::listener_warning(self.is_running()),
                 shortcuts: self
                     .listener
@@ -1548,6 +1546,24 @@ mod tests {
             std::thread::yield_now();
         }
         host.shortcut_edit.as_mut().unwrap().worker = Some(worker);
+    }
+
+    #[test]
+    fn remote_mode_with_no_server_paired_says_so_and_checks_no_model() {
+        let mut host = test_host(crate::app_settings::LaunchLoad {
+            settings: AppSettings {
+                transcription_mode: crate::app_settings::TranscriptionMode::Remote,
+                ..Default::default()
+            },
+            note: None,
+        });
+        host.start();
+        assert_eq!(host.status, ListenerStatus::NoServerPaired);
+        assert!(!host.is_running());
+        assert!(
+            host.transcription_preparation.is_none(),
+            "Remote mode prepared a local model"
+        );
     }
 
     #[test]

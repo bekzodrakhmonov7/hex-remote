@@ -328,3 +328,44 @@ fn stalled_asr_leaves_the_entire_wav_intact() {
     drop(wav);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn remote_mode_sends_each_piece_to_the_server_as_it_seals() {
+    let support = crate::remote::TempDir::new("annotate-rolling-device");
+    let server_dir = crate::remote::TempDir::new("annotate-rolling-server");
+    let (_server, heard, _remote) =
+        crate::remote::dictation_tests::remote_device(&support, &server_dir);
+
+    // No listener started an engine: the pieces go to the server.
+    let mut rolling = Rolling::start(CancelToken::new()).expect("Remote mode rolls pieces");
+    let mut samples = vec![0.25; 20 * SAMPLE_RATE as usize];
+    samples[11 * SAMPLE_RATE as usize..11 * SAMPLE_RATE as usize + 1600].fill(0.0);
+    for block in samples.chunks(937) {
+        rolling.push(block);
+    }
+    let pieces_while_capturing = {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while heard.lock().unwrap().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        heard.lock().unwrap().len()
+    };
+    let transcript = rolling.finish(STOP_BUDGET).expect("every piece was heard");
+
+    assert_eq!(
+        pieces_while_capturing, 1,
+        "the first piece went before Stop"
+    );
+    let heard = heard.lock().unwrap();
+    assert_eq!(heard.len(), 2);
+    assert_eq!(heard.iter().map(Vec::len).sum::<usize>(), samples.len());
+    assert!(
+        transcript.text.contains("samples, loudest 0.25"),
+        "{}",
+        transcript.text
+    );
+    assert_eq!(
+        transcript.model.as_deref(),
+        Some(TranscriptionModelId::ParakeetV3.as_str())
+    );
+}

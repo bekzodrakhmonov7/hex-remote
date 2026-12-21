@@ -744,6 +744,7 @@ fn tray_view_for(published: &Published, dictation_audio: Option<bool>) -> TrayVi
                 crate::transcription::models::is_installed,
             ),
         )
+        .with_status(published.listener.status)
     }
 }
 

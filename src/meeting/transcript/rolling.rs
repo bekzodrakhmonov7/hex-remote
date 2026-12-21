@@ -45,7 +45,13 @@ pub(super) enum PendingStep {
     Preempted,
     Silent,
     Transcribed,
+    /// The Remote server didn't answer; the chunk waits for it.
+    Offline,
 }
+
+/// How long the in-call transcript waits before sending a chunk again to a
+/// Remote server that didn't answer.
+pub(super) const SERVER_RETRY: Duration = Duration::from_secs(3);
 
 const MAX_COVERAGE_APPENDS: usize = 64;
 /// Consecutive chunk failures allowed on one track before live transcription
@@ -60,6 +66,8 @@ pub(super) struct RollingWorker<'a, M> {
     pub(super) envelope: EchoEnvelope,
     pub(super) model: M,
     pub(super) model_failed: bool,
+    /// Until when the Remote server that didn't answer is left alone.
+    pub(super) offline_until: Option<Instant>,
     floor_transitions: FloorTransitions,
     microphone_shown_ms: u64,
     names: LiveNames,
@@ -102,6 +110,7 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
             envelope: EchoEnvelope::default(),
             model,
             model_failed: false,
+            offline_until: None,
             floor_transitions,
             microphone_shown_ms: 0,
             names,
@@ -151,16 +160,28 @@ impl<'a, M: ChunkTranscriber> RollingWorker<'a, M> {
     }
 
     /// Transcribes the oldest pending chunk and coalesces intermediate
-    /// snapshots while a backlog remains; `false` when dictation preempted it.
+    /// snapshots while a backlog remains; `false` when dictation preempted it
+    /// or the Remote server didn't answer.
     pub(super) fn step_next(&mut self, now: Instant) -> bool {
-        match transcribe_pending_step(
+        let step = transcribe_pending_step(
             self.directory,
             &mut self.tracks,
             &mut self.pending,
             &mut self.model,
             &mut self.model_failed,
-        ) {
-            PendingStep::Preempted => {
+        );
+        if step == PendingStep::Offline {
+            if self.offline_until.is_none() {
+                tracing::warn!(
+                    "the Remote server didn't answer; the in-call transcript waits for it"
+                );
+            }
+            self.offline_until = Some(now + SERVER_RETRY);
+        } else if step != PendingStep::Idle && self.offline_until.take().is_some() {
+            tracing::info!("the Remote server answered again; the in-call transcript catches up");
+        }
+        match step {
+            PendingStep::Preempted | PendingStep::Offline => {
                 self.flush_if_dirty(now);
                 false
             }
@@ -364,9 +385,14 @@ pub(super) fn run_rolling(
         if disconnected {
             break;
         }
-        // A preempted chunk falls through to the wait below before retrying.
+        // A preempted chunk falls through to the wait below before retrying,
+        // and a chunk the Remote server didn't answer waits out its retry.
+        // Audio keeps arriving meanwhile; the pending audio stays bounded.
         if !worker.pending.is_empty()
             && !worker.model_failed
+            && worker
+                .offline_until
+                .is_none_or(|until| Instant::now() >= until)
             && !crate::desktop::process_exit::quitting()
             && !crate::transcription::engine::dictation_busy()
             && worker.step_next(Instant::now())
@@ -398,14 +424,18 @@ pub(super) fn run_rolling(
     }
     while !pending.is_empty() && !model_failed && !crate::desktop::process_exit::quitting() {
         wait_for_dictation();
-        if !transcribe_pending(
+        match transcribe_pending_step(
             directory,
             &mut tracks,
             &mut pending,
             &mut model,
             &mut model_failed,
         ) {
-            thread::sleep(PREEMPTED_RETRY);
+            PendingStep::Preempted => thread::sleep(PREEMPTED_RETRY),
+            // The final pass makes the transcript from the recording once
+            // the Remote server is back.
+            PendingStep::Offline => break,
+            PendingStep::Idle | PendingStep::Silent | PendingStep::Transcribed => {}
         }
     }
     for track in tracks.iter_mut().flatten() {
@@ -526,7 +556,9 @@ fn ingest_with_transitions(
 }
 
 /// Transcribes the oldest pending chunk. Returns `false`, keeping the chunk,
-/// when dictation preempted it.
+/// when dictation preempted it; a chunk the Remote server didn't answer is
+/// kept too, and returns `true`.
+#[cfg(test)]
 pub(super) fn transcribe_pending(
     directory: &Path,
     tracks: &mut [Option<RollingTrack>; 2],
@@ -570,6 +602,10 @@ fn transcribe_pending_step(
         Ok(Chunked::Unavailable(_)) if crate::desktop::process_exit::quitting() => {
             *model_failed = true;
             return PendingStep::Idle;
+        }
+        Ok(Chunked::Unavailable(error)) if crate::remote::awaits_server(&error) => {
+            pending.push_front((index, chunk));
+            return PendingStep::Offline;
         }
         Ok(Chunked::Unavailable(error)) => {
             tracing::warn!(

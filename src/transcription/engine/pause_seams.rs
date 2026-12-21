@@ -16,12 +16,13 @@ use std::ops::Range;
 
 use transcribe_cpp::CancelToken;
 
+use super::held;
+use super::local::{Local, reload_if_parked};
 use super::pause_casing::asks_at_seam;
 use super::pause_chunks::{
     PauseChunkFinish, Prefix, detector_heard_nothing, drop_silence_phrase,
     transcribe_dictation_chunk, trim_leading_silence, trim_trailing_silence,
 };
-use super::{Worker, held};
 
 /// The runs of pieces to decode again as one clip each, as index ranges over
 /// `texts` followed by the decoded tail when `tail_follows`. A run starts at a
@@ -95,7 +96,7 @@ fn seam_text(unheard: bool, text: String) -> Result<String, &'static str> {
     }
 }
 
-impl Worker {
+impl Local {
     /// Decodes each of `windows` again and returns the prefix transcripts to
     /// join and where the tail to decode now starts. A window that reaches
     /// the tail moves the tail's start back to the window's first chunk, so
@@ -140,7 +141,7 @@ impl Worker {
                 .to_vec();
             let unheard = detector_heard_nothing(&samples);
             let samples = trim_leading_silence(trim_trailing_silence(samples));
-            let Some(model) = super::reload_if_parked(&mut self.slot, &self.held) else {
+            let Some(model) = reload_if_parked(&mut self.slot, &self.held) else {
                 return Err("the speech model could not be reloaded".into());
             };
             let Some(held_model) = held(model, &selection) else {

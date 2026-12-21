@@ -587,7 +587,8 @@ impl Runtime {
             }
         }
         if self.recognition_start.is_some()
-            && crate::desktop::onboarding::launch_ready(&self.settings.transcription)
+            && crate::desktop::onboarding::launch_ready(&self.settings)
+            && !self.settings.no_server_paired()
             && let Some(start) = self.recognition_start.take()
         {
             let _ = start.try_send(());
@@ -620,7 +621,9 @@ impl Runtime {
                 status: if failure.is_some() {
                     ListenerStatus::Stopped
                 } else if running {
-                    ListenerStatus::Enabled
+                    crate::remote::link::shown(ListenerStatus::Enabled)
+                } else if self.settings.no_server_paired() {
+                    ListenerStatus::NoServerPaired
                 } else {
                     ListenerStatus::WaitingForSetup
                 },

@@ -1,7 +1,7 @@
 use super::*;
 use crate::app_settings::{
     HotkeyBinding, HotkeyKey, HotkeyModifiers, LabsSettings, MeetingRetention, MeetingSettings,
-    MeetingSummaries, RecordingAudioBehavior,
+    MeetingSummaries, RecordingAudioBehavior, TranscriptionMode,
 };
 use crate::dictation::vocabulary::VocabularyEntry;
 use crate::transcription::models::{TranscriptionModelId, TranscriptionSelection};
@@ -188,6 +188,26 @@ fn an_old_lab_key_alone_is_saved_under_its_new_name() {
     let saved: Value = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
     assert!(saved["labs"].get("cohere_spellings").is_none(), "{saved}");
     assert_eq!(saved["labs"]["vocabulary_spellings"], json!(true));
+}
+
+/// The SSH Remote meetings lab retired into Remote mode: an old file naming
+/// it loads cleanly and stays Local until the person pairs a server.
+#[test]
+fn a_retired_remote_meetings_switch_loads_cleanly_without_backup() {
+    for raw in [
+        br#"{"labs":{"remote_meetings":true}}"#.as_slice(),
+        br#"{"labs":{"remote_meetings":false}}"#.as_slice(),
+    ] {
+        let file = SettingsFile::new(raw);
+        let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+        assert!(issue.is_none(), "the retired lab must load cleanly");
+        assert!(file.backups().is_empty(), "nothing to back up");
+        assert_eq!(
+            settings.transcription_mode,
+            crate::app_settings::TranscriptionMode::Local,
+            "the retired lab never turns on Remote mode by itself"
+        );
+    }
 }
 
 #[test]
@@ -1372,4 +1392,22 @@ fn a_model_switch_swap_saves_both_selections() {
     let reloaded = AppSettings::load_from(&file.path).unwrap();
     assert_eq!(reloaded.transcription, saved.transcription);
     assert_eq!(reloaded.model_switch_other, saved.model_switch_other);
+}
+
+/// Transcription mode came after every existing settings file: one without
+/// it is Local, loads cleanly, and keeps no backup.
+#[test]
+fn a_file_without_a_transcription_mode_loads_as_local() {
+    let file = SettingsFile::new(br#"{"sound_effects":false}"#);
+    let (settings, issue) = AppSettings::load_checked_from(&file.path).unwrap();
+    assert!(issue.is_none());
+    assert_eq!(settings.transcription_mode, TranscriptionMode::Local);
+    assert!(!settings.sound_effects);
+    assert!(file.backups().is_empty());
+
+    let remote = SettingsFile::new(br#"{"transcription_mode":"remote"}"#);
+    let (settings, issue) = AppSettings::load_checked_from(&remote.path).unwrap();
+    assert!(issue.is_none());
+    assert_eq!(settings.transcription_mode, TranscriptionMode::Remote);
+    assert!(remote.backups().is_empty());
 }

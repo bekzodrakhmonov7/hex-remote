@@ -796,6 +796,9 @@ pub(super) fn drive_stream(
             Command::Prewarm => {}
             // Background work never interrupts a capture.
             Command::Background { work, .. } => work(None),
+            Command::BackgroundClip { reply, .. } => {
+                let _ = reply.send(None);
+            }
             // Nor does foreground work; it runs once the stream ends.
             foreground @ Command::Foreground { .. } => deferred.push_back(foreground),
             // Nor does a stream that gives way to dictation; it is refused.
@@ -864,6 +867,9 @@ pub(super) fn drive_yielding(
             // Only a dictation stream reads an ignored head.
             Command::IgnoreHead { .. } => {}
             Command::Background { work, .. } => work(None),
+            Command::BackgroundClip { reply, .. } => {
+                let _ = reply.send(None);
+            }
             foreground @ Command::Foreground { .. } => deferred.push_back(foreground),
             Command::Cancel { stream: s } if s == id => return None,
             Command::Cancel { .. } | Command::CancelChunks { .. } => {}

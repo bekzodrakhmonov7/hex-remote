@@ -18,3 +18,4 @@ Hex gains a **Remote** transcription mode, chosen at first launch before any mod
 - `hex serve` listens beyond `127.0.0.1`, a new security boundary: only paired devices may connect, either side can end a pairing, and both sides check a protocol version on every connection.
 - The server keeps no audio or transcripts; one server-wide model serves all paired devices, with dictation prioritised over meeting and Annotate work.
 - Remote failures never silently fall back to Local; dictation refuses while the server is unreachable, while meetings keep recording on the device and transcribe once the server returns.
+- Live meeting and Annotate audio streams as one HTTPS request per chunk the device already cuts, not over a WebSocket: each request carries its own priority, retry, and answer, and neither side needs a WebSocket stack or a connection kept alive through sleep and network changes.
